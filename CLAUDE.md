@@ -1,0 +1,153 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project Identity
+
+Local-first, macOS-only job application asset pipeline. Converts career documents into structured SQLite atoms, captures job descriptions via Chrome extension, generates tailored resume/cover letter PDFs.
+
+**Hard constraints:**
+- Everything runs locally. No data leaves the machine except via `claude -p` subprocess calls.
+- Deterministic outputs. Same inputs → same outputs. Non-determinism only inside LLM calls, validated before use.
+- Fail closed. Bad output is never silently written. Errors always surfaced.
+- Pipeline must complete end-to-end in under 5 minutes (later phases).
+
+**Phase 1 scope:** Chrome extension (JD capture) + document ingestion pipeline only. Do not scaffold, stub, or create placeholders for Phase 2+ features (JD analysis, atom ranking, composition, PDF rendering, embeddings, form-filling, cloud services).
+
+## Repository Structure
+
+```
+/extension          # Chrome Extension — TypeScript, Manifest V3
+/pipeline           # Python ingestion CLI and processing modules
+/server             # FastAPI local server — Python
+/prompts            # Versioned prompt files for all claude -p invocations
+/tests
+  /e2e              # Playwright tests (extension + server)
+  /unit             # pytest tests (pipeline)
+  /fixtures         # Static test assets: PDF, DOCX, TXT, mock LinkedIn HTML
+/db
+  /migrations       # Numbered SQLite migration files: {NNN}_{description}.sql
+```
+
+Do not create new top-level directories without explicit instruction. Shared SQLite schema definitions are the only cross-boundary import between `/pipeline` and `/server`. Extension communicates with server only via HTTP.
+
+## Commands
+
+```bash
+# Server
+start_server                    # Start FastAPI server (default port 8099)
+
+# Ingestion
+ingest_artifacts                # Process career documents from ~/Documents/JobApps/inbox/artifacts/
+review_atoms                    # Interactive HITL atom review queue
+
+# Tests
+pytest                          # Unit tests (pipeline) from project root
+npm run test:e2e                # Playwright tests (extension + server) from project root
+
+# Extension
+# Load unpacked from /extension in chrome://extensions with developer mode
+```
+
+## LLM Invocation — `claude -p` Only
+
+All LLM calls use `claude -p` as a subprocess. The Anthropic SDK is not used anywhere.
+
+Pattern:
+1. Load versioned prompt from `/prompts/`.
+2. Interpolate runtime variables.
+3. Invoke `claude -p "<prompt>"` → output to temp file.
+4. Read temp file, parse as JSON.
+5. Validate against schema. Pass → proceed. Fail → log raw output + schema error, halt current item, continue next.
+
+Every invocation logs: prompt file path, prompt version, model, temp file path of raw output.
+
+## Prompt Registry
+
+- All prompts in `/prompts/` as `.md` or `.txt`.
+- Filename: `{purpose}_v{N}.md` (e.g., `atomizer_v1.md`).
+- Each file starts with header: purpose, input variables, expected output schema, version, date.
+- Never modify an existing versioned file. Create a new version.
+- Old versions are never deleted.
+- Version used is logged to DB alongside output.
+
+## Atom Type Taxonomy
+
+Defined once in `/pipeline/models/atom_type.py`. Imported everywhere. Never redefined inline.
+
+```
+achievement            # Specific accomplishment with measurable/observable outcome
+project                # Discrete body of work — scope and contribution are the point
+responsibility         # Ongoing ownership, not a one-time event
+leadership             # Influence over people, direction, or culture
+skill_evidence         # Proof of a specific technical or domain capability
+process_system_design  # Framework/standard/workflow designed by user, adopted by others
+```
+
+Adding a new type requires ALL of: update enum, update atomizer prompt, new migration, update this file.
+
+## Fail-Closed Rule (No Exceptions)
+
+Any LLM output failing JSON parse or schema validation:
+1. Log: item identifier, prompt version, raw output, schema error.
+2. Place item in `failed_atomization` table/queue.
+3. Continue processing next item.
+4. Never write partial/unvalidated data to any table.
+
+Empty required fields = validation failure. Check for empty strings, not just structural conformance.
+
+## SQLite Conventions
+
+- Single file at configurable path (default: `~/Documents/JobApps/pipeline.db`).
+- All schema changes via numbered migrations in `/db/migrations/` — `{NNN}_{description}.sql`.
+- Server applies pending migrations on startup.
+- No ad-hoc `ALTER TABLE` or `CREATE TABLE` in application code.
+- All writes wrapped in transactions. Crash must never leave partial records.
+- Migration runner is standalone, also callable as CLI.
+
+## Chrome Extension Conventions
+
+- TypeScript, Manifest V3.
+- All LinkedIn DOM selectors in single file: `/extension/src/selectors.ts`. Never hardcoded elsewhere.
+- Server port configurable in extension config. Default: 8099. Never hardcoded in fetch calls.
+- Every error state has a specific human-readable message. No silent or generic failures.
+- Manual selection fallback always available regardless of page.
+
+## FastAPI Server Conventions
+
+- Configurable port (default 8099).
+- Applies migrations on startup.
+- Rotating log file for requests and errors.
+- Phase 1 endpoints: `POST /capture`, `GET /status`.
+- All request/response bodies validated via Pydantic models.
+- New endpoints require a Playwright test before merge.
+
+## Testing
+
+**General rules:**
+- No test makes real network requests (no live LinkedIn, no live Claude API).
+- No test reads from or writes to `~/Documents/JobApps/` or any real user directory.
+- Each test uses an isolated temp SQLite database.
+- Full suite must pass from cold clone after dependency install.
+
+**Playwright (e2e):**
+- `npm run test:e2e` from project root.
+- Spins up FastAPI server as subprocess, tears down after.
+- Extension tests use static mock LinkedIn HTML fixture in `/tests/fixtures/` — kept in sync with `/extension/src/selectors.ts`.
+- Headless by default, headed mode via flag.
+
+**pytest (unit):**
+- `pytest` from project root.
+- `claude -p` calls mocked via test shim in `/tests/fixtures/` returning pre-defined JSON.
+- Fixture documents (PDF, DOCX, TXT) in `/tests/fixtures/`.
+
+## Key Data Model Tables
+
+`artifacts` — ingested career documents with raw/clean text, SHA-256 hash for dedup.
+`segments` — deterministic text segments with type, offsets, boilerplate status.
+`atoms` — structured career claims with type, provenance, review status, scores.
+`atom_sources` — join table linking atoms to source segments with verbatim quotes.
+`applications` — captured job descriptions from extension (Module A writes, later phases read).
+`roles` — company/title/dates for atom association.
+
+Full schema in `/db/migrations/001_initial_schema.sql`.
