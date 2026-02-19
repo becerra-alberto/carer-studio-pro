@@ -59,15 +59,51 @@ def ingest_artifacts(argv: list[str] | None = None) -> None:
 
 
 def review_atoms(argv: list[str] | None = None) -> None:
-    """Interactive HITL atom review queue."""
+    """Interactive HITL atom review queue.
+
+    Presents pending atoms one at a time. Actions:
+      [a]ccept   — mark accepted
+      [e]dit     — edit text_canonical inline, then accept
+      [r]eject   — mark rejected
+      [c]onfidential — accept + mark confidential
+      [m]erge    — merge near-duplicate pair (pick canonical)
+      [s]kip     — leave unchanged, defer to next session
+
+    Progress is saved after every action. Restarting resumes where you left off.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
     parser = argparse.ArgumentParser(
         prog="review-atoms",
-        description="Interactive human-in-the-loop atom review queue.",
+        description="Interactive human-in-the-loop atom review queue. "
+        "Review pending atoms one at a time: accept, edit, reject, "
+        "mark confidential, merge near-duplicates, or skip.",
     )
     _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ~/Documents/JobApps/pipeline.db)",
+    )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
-    logging.info("review-atoms: not yet implemented")
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.review import run_review
+        run_review(conn)
+    finally:
+        conn.close()
 
 
 def start_server(argv: list[str] | None = None) -> None:
