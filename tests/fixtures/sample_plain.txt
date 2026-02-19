@@ -1,0 +1,40 @@
+CAREER SUMMARY
+==============
+
+Senior Software Engineer with 8+ years of experience building scalable distributed
+systems. Proven track record of delivering high-impact projects across fintech,
+e-commerce, and developer tools domains.
+
+EXPERIENCE
+----------
+
+Acme Corp — Senior Software Engineer (2021–Present)
+• Led migration of 3 microservices to Kubernetes, reducing deploy time by 40%
+• Designed event-driven architecture handling 50K events/second
+• Mentored 4 junior engineers through structured onboarding program
+
+Widgets Inc — Software Engineer (2018–2021)
+• Built real-time analytics pipeline processing 10M records/day
+• Implemented OAuth 2.0 authentication serving 200K monthly active users
+• Reduced API latency by 60% through caching layer optimization
+
+EDUCATION
+---------
+
+B.S. Computer Science — Stanford University, 2018
+
+SKILLS
+------
+
+Languages: Python, Go, Java, TypeScript
+Frameworks: FastAPI, Django, React, gRPC
+Infrastructure: Kubernetes, Docker, Terraform, AWS, GCP
+Databases: PostgreSQL, Redis, DynamoDB, Elasticsearch
+
+CERTIFICATIONS
+--------------
+
+AWS Solutions Architect – Professional (2023)
+Certified Kubernetes Administrator – CKA (2022)
+
+— End of résumé —
