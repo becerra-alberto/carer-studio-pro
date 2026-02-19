@@ -88,6 +88,39 @@ def _valid_llm_response(segment_id: str, artifact_id: str) -> dict:
     }
 
 
+def _empty_fields_response(segment_id: str, artifact_id: str) -> dict:
+    """Return structurally valid JSON with empty strings for required fields."""
+    return {
+        "segment_id": segment_id,
+        "candidates": [
+            {
+                "text_canonical": "",
+                "atom_type": "achievement",
+                "confidence": 0.5,
+                "domain_tags": [],
+                "tool_tags": [],
+                "evidence_refs": [
+                    {
+                        "artifact_id": artifact_id,
+                        "segment_id": segment_id,
+                        "char_offset_start": 0,
+                        "char_offset_end": 10,
+                        "quote": "",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def _zero_atoms_response(segment_id: str) -> dict:
+    """Return a valid AtomizerOutput with zero candidates."""
+    return {
+        "segment_id": segment_id,
+        "candidates": [],
+    }
+
+
 def _invalid_schema_response(segment_id: str) -> dict:
     """Return JSON that parses but fails Pydantic validation (missing atom_type)."""
     return {
@@ -415,3 +448,205 @@ class TestAtomizerIntegration:
         assert row[3]  # prompt_file not empty
         assert row[4]  # prompt_version not empty
         assert row[5]  # failed_at not empty
+
+
+# ---- Spec-required tests (Story 5.3 AC) ----
+
+class TestSpecAC1ValidOutput:
+    """AC1: Valid LLM Output Produces Correct Atom with Evidence Refs."""
+
+    def test_atomizer_valid_response_writes_atom(self, db_conn):
+        """Process segment with valid shim response, query atoms table,
+        assert one row with expected atom_type and text_canonical."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        row = db_conn.execute(
+            "SELECT atom_type, text_canonical FROM atoms"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == "achievement"
+        assert row[1] == "Led migration of 3 services to Kubernetes, reducing deploy time by 40%"
+
+    def test_atomizer_valid_response_writes_evidence_refs(self, db_conn):
+        """Assert evidence_refs JSON contains artifact_id, segment_id,
+        start_offset, end_offset, and non-empty quote."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            atomize(db_conn)
+
+        atom_row = db_conn.execute("SELECT evidence_refs FROM atoms").fetchone()
+        refs = json.loads(atom_row[0])
+        assert len(refs) == 1
+        ref = refs[0]
+        assert ref["artifact_id"] == art_id
+        assert ref["segment_id"] == seg_id
+        assert ref["char_offset_start"] == 0
+        assert ref["char_offset_end"] == 72
+        assert len(ref["quote"]) > 0
+
+    def test_atomizer_valid_response_writes_atom_sources(self, db_conn):
+        """Query atom_sources table, assert one row linking the atom to its
+        source segment with correct offsets and quote."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            atomize(db_conn)
+
+        row = db_conn.execute(
+            "SELECT atom_id, segment_id, artifact_id, start_offset, end_offset, quote "
+            "FROM atom_sources"
+        ).fetchone()
+        assert row is not None
+        assert row[1] == seg_id
+        assert row[2] == art_id
+        assert row[3] == 0
+        assert row[4] == 72
+        assert "migration" in row[5]
+
+        # Verify the atom_id in atom_sources matches the atoms table
+        atom_id = db_conn.execute("SELECT atom_id FROM atoms").fetchone()[0]
+        assert row[0] == atom_id
+
+    def test_atomizer_valid_response_sets_pending_review(self, db_conn):
+        """Assert new atom has review_status='pending'."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            atomize(db_conn)
+
+        status = db_conn.execute(
+            "SELECT review_status FROM atoms"
+        ).fetchone()[0]
+        assert status == "pending"
+
+    def test_atomizer_zero_atoms_response_is_valid(self, db_conn):
+        """Shim returns {"atoms": []}, assert no atom row written and no error logged."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _zero_atoms_response(seg_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 0
+        assert stats["failures"] == 0
+        assert stats["segments_processed"] == 1
+
+        atom_count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert atom_count == 0
+
+        fail_count = db_conn.execute("SELECT COUNT(*) FROM failed_atomization").fetchone()[0]
+        assert fail_count == 0
+
+
+class TestSpecAC2MalformedJSON:
+    """AC2: Malformed JSON Triggers Fail-Closed — No DB Write."""
+
+    def test_atomizer_malformed_json_no_db_write(self, db_conn):
+        """Trigger malformed JSON (LLMParseError), assert atoms table has zero rows."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+
+        with patch("pipeline.atomizer.invoke", side_effect=LLMParseError("Not valid JSON: {broken")):
+            stats = atomize(db_conn)
+
+        assert stats["failures"] == 1
+        atom_count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert atom_count == 0
+        source_count = db_conn.execute("SELECT COUNT(*) FROM atom_sources").fetchone()[0]
+        assert source_count == 0
+
+    def test_atomizer_malformed_json_logs_failure(self, db_conn):
+        """Assert failed_atomization queue contains an entry with the raw LLM output."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+
+        with patch("pipeline.atomizer.invoke", side_effect=LLMParseError("Not valid JSON: {broken")):
+            atomize(db_conn)
+
+        row = db_conn.execute(
+            "SELECT segment_id, raw_output, schema_error FROM failed_atomization"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == seg_id
+        assert "Not valid JSON" in row[2]
+
+
+class TestSpecAC3EmptyFields:
+    """AC3: Empty Required Fields Trigger Validation Failure."""
+
+    def test_atomizer_empty_fields_no_db_write(self, db_conn):
+        """Trigger empty fields, assert atoms table has zero rows."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _empty_fields_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["failures"] == 1
+        assert stats["atoms_created"] == 0
+
+        atom_count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert atom_count == 0
+
+    def test_atomizer_empty_fields_logs_schema_error(self, db_conn):
+        """Assert failure log mentions the specific empty required field."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _empty_fields_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            atomize(db_conn)
+
+        row = db_conn.execute(
+            "SELECT schema_error FROM failed_atomization"
+        ).fetchone()
+        assert row is not None
+        error_text = row[0].lower()
+        # Empty text_canonical or empty quote should trigger validation error
+        assert "text_canonical" in error_text or "quote" in error_text or "empty" in error_text or "min_length" in error_text
+
+
+class TestSpecContinuation:
+    """AC2 continuation: processing continues to the next segment."""
+
+    def test_atomizer_continues_after_failure(self, db_conn):
+        """Process two segments: first triggers malformed JSON, second is valid.
+        Assert one atom exists and one failure is logged."""
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="First segment text")
+        seg2 = _make_segment(db_conn, art_id, segment_text="Second segment text")
+
+        good_resp = _valid_llm_response(seg2, art_id)
+
+        def mock_invoke(prompt_name, variables, **kwargs):
+            if variables["segment_id"] == seg1:
+                raise LLMParseError("Not valid JSON")
+            return good_resp
+
+        with patch("pipeline.atomizer.invoke", side_effect=mock_invoke):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        assert stats["failures"] == 1
+        assert stats["segments_processed"] == 2
+
+        atom_count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert atom_count == 1
+
+        fail_count = db_conn.execute("SELECT COUNT(*) FROM failed_atomization").fetchone()[0]
+        assert fail_count == 1
