@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Job Capture</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div id="app">
+    <h1>Job Capture</h1>
+
+    <!-- Idle state -->
+    <section id="state-idle">
+      <button id="btn-capture" type="button">Capture Job</button>
+      <div id="manual-section" class="hidden">
+        <hr>
+        <h2>Manual Capture</h2>
+        <label for="manual-title">Job Title</label>
+        <input id="manual-title" type="text" placeholder="Job title">
+        <label for="manual-company">Company</label>
+        <input id="manual-company" type="text" placeholder="Company name">
+        <label for="manual-location">Location</label>
+        <input id="manual-location" type="text" placeholder="Location">
+        <label for="manual-description">Description</label>
+        <textarea id="manual-description" rows="6" placeholder="Paste or type job description"></textarea>
+        <button id="btn-manual-submit" type="button">Submit Manual Capture</button>
+      </div>
+    </section>
+
+    <!-- Extracting state -->
+    <section id="state-extracting" class="hidden">
+      <p class="status-msg">Extracting job data from page...</p>
+    </section>
+
+    <!-- Preview state -->
+    <section id="state-preview" class="hidden">
+      <div id="preview-card">
+        <p><strong>Title:</strong> <span id="preview-title"></span></p>
+        <p><strong>Company:</strong> <span id="preview-company"></span></p>
+        <p id="preview-desc-container"><strong>Description:</strong> <span id="preview-description"></span></p>
+      </div>
+      <div class="button-row">
+        <button id="btn-confirm" type="button">Confirm</button>
+        <button id="btn-cancel" type="button">Cancel</button>
+      </div>
+    </section>
+
+    <!-- Sending state -->
+    <section id="state-sending" class="hidden">
+      <p class="status-msg">Sending data to server...</p>
+    </section>
+
+    <!-- Success state -->
+    <section id="state-success" class="hidden">
+      <p class="success-msg">Job captured successfully!</p>
+      <p>Application ID: <strong id="success-app-id"></strong></p>
+    </section>
+
+    <!-- Error state -->
+    <section id="state-error" class="hidden">
+      <p id="error-message" class="error-msg"></p>
+      <button id="btn-try-again" type="button">Try Again</button>
+    </section>
+  </div>
+
+  <script src="dist/popup.js" type="module"></script>
+</body>
+</html>
