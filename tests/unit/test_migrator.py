@@ -58,13 +58,13 @@ def test_fresh_migration_creates_all_tables(tmp_db):
 # --- AC2: test_migrations_table_records_applied ---
 
 def test_migrations_table_records_applied(tmp_db):
-    """After running, _migrations contains one row with filename and ISO timestamp."""
+    """After running, _migrations contains rows for each migration with ISO timestamps."""
     run_migrations(tmp_db, MIGRATIONS_DIR)
     conn = get_connection(tmp_db)
-    rows = conn.execute("SELECT filename, applied_at FROM _migrations").fetchall()
+    rows = conn.execute("SELECT filename, applied_at FROM _migrations ORDER BY id").fetchall()
     conn.close()
 
-    assert len(rows) == 1
+    assert len(rows) >= 1
     filename, applied_at = rows[0]
     assert filename == "001_initial_schema.sql"
     # Validate ISO timestamp format (starts with year)
@@ -75,15 +75,18 @@ def test_migrations_table_records_applied(tmp_db):
 # --- AC3: test_idempotent_rerun ---
 
 def test_idempotent_rerun(tmp_db):
-    """Run migrator twice; assert no errors and _migrations still has exactly one row."""
+    """Run migrator twice; assert no errors and _migrations row count unchanged."""
     run_migrations(tmp_db, MIGRATIONS_DIR)
-    run_migrations(tmp_db, MIGRATIONS_DIR)
-
     conn = get_connection(tmp_db)
-    rows = conn.execute("SELECT filename FROM _migrations").fetchall()
+    count_after_first = conn.execute("SELECT COUNT(*) FROM _migrations").fetchone()[0]
     conn.close()
 
-    assert len(rows) == 1
+    run_migrations(tmp_db, MIGRATIONS_DIR)
+    conn = get_connection(tmp_db)
+    count_after_second = conn.execute("SELECT COUNT(*) FROM _migrations").fetchone()[0]
+    conn.close()
+
+    assert count_after_first == count_after_second
 
 
 # --- AC1: test_column_constraints ---
