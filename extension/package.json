@@ -9,6 +9,7 @@
     "clean": "rm -rf dist"
   },
   "devDependencies": {
+    "@types/chrome": "^0.1.36",
     "typescript": "^5.4.0"
   }
 }
