@@ -24,14 +24,38 @@ def _configure_logging(debug: bool) -> None:
 
 def ingest_artifacts(argv: list[str] | None = None) -> None:
     """Process career documents from the inbox directory."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
     parser = argparse.ArgumentParser(
         prog="ingest-artifacts",
-        description="Process career documents from the inbox directory into structured atoms.",
+        description="Scan inbox for career documents (PDF, DOCX, TXT, MD), "
+        "extract text, normalize, segment, and store in the local SQLite database. "
+        "Files already processed (by SHA-256 hash) are skipped automatically.",
     )
     _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ~/Documents/JobApps/pipeline.db)",
+    )
+    parser.add_argument(
+        "--inbox",
+        default=None,
+        help="Path to inbox directory (default: ~/Documents/JobApps/inbox/artifacts/)",
+    )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
-    logging.info("ingest-artifacts: not yet implemented")
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+    inbox_path = Path(args.inbox).expanduser().resolve() if args.inbox else settings.inbox_path_resolved
+
+    from pipeline.ingest import run_ingestion
+
+    report = run_ingestion(inbox_path, db_path)
+    print(report)
 
 
 def review_atoms(argv: list[str] | None = None) -> None:
