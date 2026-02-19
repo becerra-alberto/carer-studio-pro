@@ -1,0 +1,79 @@
+"""CLI entry points for the pipeline. Thin wrappers that delegate to implementation modules."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import sys
+
+
+def _add_common_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        default=False,
+        help="Set log level to DEBUG",
+    )
+
+
+def _configure_logging(debug: bool) -> None:
+    level = logging.DEBUG if debug else logging.INFO
+    logging.basicConfig(level=level, format="%(levelname)s: %(message)s", force=True)
+    logging.getLogger().setLevel(level)
+
+
+def ingest_artifacts(argv: list[str] | None = None) -> None:
+    """Process career documents from the inbox directory."""
+    parser = argparse.ArgumentParser(
+        prog="ingest-artifacts",
+        description="Process career documents from the inbox directory into structured atoms.",
+    )
+    _add_common_args(parser)
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+    logging.info("ingest-artifacts: not yet implemented")
+
+
+def review_atoms(argv: list[str] | None = None) -> None:
+    """Interactive HITL atom review queue."""
+    parser = argparse.ArgumentParser(
+        prog="review-atoms",
+        description="Interactive human-in-the-loop atom review queue.",
+    )
+    _add_common_args(parser)
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+    logging.info("review-atoms: not yet implemented")
+
+
+def start_server(argv: list[str] | None = None) -> None:
+    """Start the FastAPI local server."""
+    parser = argparse.ArgumentParser(
+        prog="start-server",
+        description="Start the FastAPI local server.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=None,
+        help="Port to listen on (default: from CARER_SERVER_PORT or 8099)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    from pipeline.config import Settings
+
+    settings = Settings()
+    port = args.port if args.port is not None else settings.server_port
+    logging.info("start-server: starting on port %d", port)
+    # Delegate to uvicorn when the server module exists
+    try:
+        import uvicorn
+        uvicorn.run("server.app:app", host="127.0.0.1", port=port, log_level="debug" if args.debug else "info")
+    except ImportError:
+        logging.error("uvicorn is not installed")
+        sys.exit(1)
+    except Exception as exc:
+        logging.error("Failed to start server: %s", exc)
+        sys.exit(1)
