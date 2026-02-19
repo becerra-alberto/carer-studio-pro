@@ -28,7 +28,7 @@ Coverage configuration is added to `pyproject.toml` under `[tool.pytest.ini_opti
 ### AC1: Temp DB Fixture Creates Migrated Database
 - **Given** a test function declares `temp_db` as a parameter
 - **When** the test runs
-- **Then** `temp_db` is a `sqlite3.Connection` to a temporary SQLite file with all migrations applied (all 6 tables exist: `artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`), and `PRAGMA foreign_keys` returns `1`
+- **Then** `temp_db` is a `sqlite3.Connection` to a temporary SQLite file with all migrations applied (all 7 tables exist: `artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`, `failed_atomization`), and `PRAGMA foreign_keys` returns `1`
 
 ### AC2: Temp DB Is Isolated Per Test
 - **Given** two test functions both use `temp_db`
@@ -53,7 +53,7 @@ Coverage configuration is added to `pyproject.toml` under `[tool.pytest.ini_opti
 ## Test Definition
 
 ### Unit Tests
-- `test_temp_db_has_all_tables`: Use `temp_db` fixture, query `sqlite_master`, assert all 6 schema tables exist.
+- `test_temp_db_has_all_tables`: Use `temp_db` fixture, query `sqlite_master`, assert all 7 schema tables exist (`artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`, `failed_atomization`).
 - `test_temp_db_foreign_keys_enabled`: Use `temp_db`, execute `PRAGMA foreign_keys`, assert returns `1`.
 - `test_temp_db_isolation`: Insert a row in one test's `temp_db`, verify a second test's `temp_db` is empty (verified by running two tests in sequence).
 - `test_temp_db_teardown_cleans_file`: After the fixture scope ends, the temp DB file no longer exists on disk.

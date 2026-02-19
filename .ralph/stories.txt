@@ -15,14 +15,14 @@
 # [batch:2] — server, modules, test infrastructure (depends on batch 1)
 1.2 | Create FastAPI Server with /capture and /status Endpoints
 2.2 | Implement Content Script for LinkedIn DOM Extraction
-2.3 | Implement Popup UI with Preview, Confirmation, Manual Fallback, and Error Handling
 3.1 | Implement File Extractors for PDF, DOCX, TXT, and Markdown
 3.2 | Implement Text Segmenter with Type Classification and Offset Tracking
 4.1 | Create Test Fixtures: Mock LinkedIn HTML, Sample Documents, claude -p Shim
 4.2 | Create pytest Configuration, conftest with Temp DB Factory, and Coverage Config
 4.3 | Create Playwright Test Configuration with Server Subprocess Lifecycle
 
-# [batch:3] — pipeline wiring + first unit tests (depends on batch 2)
+# [batch:3] — popup UI, pipeline wiring + first unit tests (depends on batch 2)
+2.3 | Implement Popup UI with Preview, Confirmation, Manual Fallback, and Error Handling
 3.3 | Implement Boilerplate Detection via MinHash/LSH
 3.4 | Implement ingest_artifacts CLI Command with Hash-Based Skip and DB Writes
 3.5 | Implement Atomizer: LLM Invocation, Schema Validation, and Fail-Closed Handling

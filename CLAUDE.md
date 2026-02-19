@@ -149,5 +149,6 @@ Empty required fields = validation failure. Check for empty strings, not just st
 `atom_sources` — join table linking atoms to source segments with verbatim quotes.
 `applications` — captured job descriptions from extension (Module A writes, later phases read).
 `roles` — company/title/dates for atom association.
+`failed_atomization` — quarantined LLM outputs that failed schema validation, with raw output and error details.
 
 Full schema in `/db/migrations/001_initial_schema.sql`.
