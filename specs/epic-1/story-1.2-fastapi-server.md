@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: critical
 estimation: medium
-depends_on: []
+depends_on: ["1.1", "1.3"]
 ---
 
 # Story 1.2 — Create FastAPI Server with /capture and /status Endpoints
@@ -23,7 +23,7 @@ On startup, the server imports and calls the migration runner from `pipeline.db.
 
 `GET /status` returns server health including SQLite connectivity (executes a `SELECT 1` probe), migration status, and uptime.
 
-Logging uses `RotatingFileHandler` writing to `logs/server.log` (max 5 MB, 3 backups). A `server/config.py` module centralizes port, log path, DB path, and debug flag — all overridable via environment variables.
+CORS middleware is configured to allow requests from Chrome extension origins (`chrome-extension://*`) so the extension popup can POST to `/capture`. Logging uses `RotatingFileHandler` writing to `logs/server.log` (max 5 MB, 3 backups). A `server/config.py` module centralizes port, log path, DB path, and debug flag — all overridable via environment variables.
 
 ## Acceptance Criteria
 
@@ -61,6 +61,7 @@ Logging uses `RotatingFileHandler` writing to `logs/server.log` (max 5 MB, 3 bac
 - `test_status_response_model` — Assert `StatusResponse` model includes `status`, `db_connected`, `migrations_applied`, `uptime_seconds`.
 - `test_config_defaults` — Import `server.config`; assert default port is 8099, default DB path matches convention, log path is `logs/server.log`.
 - `test_config_env_override` — Set `CARER_SERVER_PORT=9000` in env; assert config reads 9000.
+- `test_cors_allows_extension_origin` — Send a request with `Origin: chrome-extension://abc123` header; assert CORS headers are present in the response.
 
 ### Integration/E2E Tests (if applicable)
 - `test_post_capture_round_trip` — Use `TestClient` to POST a valid JD payload to `/capture`; assert 201 response with a valid UUID; query the SQLite DB to confirm the row exists.

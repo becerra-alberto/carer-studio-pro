@@ -22,8 +22,8 @@ This story establishes the Python packaging foundation. `pyproject.toml` declare
 - `start-server` -> `pipeline.cli:start_server`
 
 `pipeline/config.py` is the shared configuration module used by both the pipeline and the server. It reads environment variables with sensible defaults:
-- `CARER_DB_PATH` (default: `data/carer.db`)
-- `CARER_INBOX_PATH` (default: `inbox/`)
+- `CARER_DB_PATH` (default: `~/Documents/JobApps/pipeline.db`)
+- `CARER_INBOX_PATH` (default: `~/Documents/JobApps/inbox/artifacts/`)
 - `CARER_SERVER_PORT` (default: `8099`)
 - `CARER_LOG_LEVEL` (default: `INFO`)
 - `CARER_DEBUG` (default: `false`)
@@ -42,7 +42,7 @@ The config module exposes a `Settings` class (Pydantic `BaseSettings` or plain d
 ### AC2: Shared Config Reads Defaults and Environment Overrides
 - **Given** `pipeline/config.py` is imported
 - **When** no environment variables are set
-- **Then** `Settings` returns default values: DB path `data/carer.db`, inbox path `inbox/`, port `8099`, log level `INFO`, debug `False`
+- **Then** `Settings` returns default values: DB path `~/Documents/JobApps/pipeline.db`, inbox path `~/Documents/JobApps/inbox/artifacts/`, port `8099`, log level `INFO`, debug `False`
 - **When** `CARER_DB_PATH=/tmp/custom.db` is set
 - **Then** `Settings.db_path` returns `/tmp/custom.db`
 
@@ -58,15 +58,15 @@ The config module exposes a `Settings` class (Pydantic `BaseSettings` or plain d
 - **When** running `start-server --port 9001`
 - **Then** the server starts on port 9001 (or the CLI correctly passes the port to uvicorn)
 
-### AC5: Config Paths Resolve Relative to Project Root
-- **Given** the default `CARER_DB_PATH` is `data/carer.db`
+### AC5: Config Paths Resolve to Absolute Paths
+- **Given** the default `CARER_DB_PATH` is `~/Documents/JobApps/pipeline.db`
 - **When** `Settings.db_path_resolved` is accessed from any working directory
-- **Then** it returns an absolute path anchored to the project root, not the caller's cwd
+- **Then** it returns an absolute path with `~` expanded to the user's home directory
 
 ## Test Definition
 
 ### Unit Tests
-- `test_settings_defaults` — Import `Settings`; assert all default values match spec (db_path, inbox_path, port, log_level, debug).
+- `test_settings_defaults` — Import `Settings`; assert default db_path is `~/Documents/JobApps/pipeline.db`, inbox_path is `~/Documents/JobApps/inbox/artifacts/`, port is 8099, log_level is INFO, debug is False.
 - `test_settings_env_override` — Monkeypatch `CARER_DB_PATH`; assert `Settings.db_path` reflects the override.
 - `test_settings_port_is_int` — Assert `Settings.server_port` is an integer, not a string.
 - `test_settings_debug_flag_parsing` — Set `CARER_DEBUG=true`; assert `Settings.debug` is `True`. Set `CARER_DEBUG=0`; assert `False`.
@@ -80,7 +80,7 @@ The config module exposes a `Settings` class (Pydantic `BaseSettings` or plain d
 - `test_cli_entry_points_importable` — Assert `pipeline.cli:ingest_artifacts`, `pipeline.cli:review_atoms`, `pipeline.cli:start_server` are importable callables.
 
 ## Files to Create/Modify
-- `pyproject.toml` — Project metadata, dependencies (fastapi, uvicorn, pdfplumber, python-docx, datasketch, pydantic, pytest, etc.), CLI entry points, Python version requirement (create)
+- `pyproject.toml` — Project metadata, dependencies (fastapi, uvicorn, pdfplumber, python-docx, datasketch, pydantic, etc.), dev/test dependencies (pytest, pytest-cov, reportlab, beautifulsoup4, httpx), CLI entry points, Python version requirement (create)
 - `pipeline/__init__.py` — Package init with version string (create)
 - `pipeline/config.py` — `Settings` class with env-backed defaults, path resolution, debug flag (create)
 - `pipeline/cli.py` — argparse-based CLI: `ingest_artifacts`, `review_atoms`, `start_server` commands with `--help` and `--debug` (create)

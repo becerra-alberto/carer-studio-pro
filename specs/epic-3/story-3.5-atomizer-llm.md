@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: critical
 estimation: large
-depends_on: ["1.4", "1.5", "3.2"]
+depends_on: ["1.1", "1.3", "1.4", "1.5", "3.2"]
 ---
 
 # Story 3.5 — Implement Atomizer: LLM Invocation, Schema Validation, and Fail-Closed Handling

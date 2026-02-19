@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: large
-depends_on: ["2.1"]
+depends_on: ["2.1", "2.2"]
 ---
 
 # Story 2.3 — Implement Popup UI with Preview, Confirmation, Manual Fallback, and Error Handling

@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: large
-depends_on: ["2.2", "2.3", "4.1", "4.3"]
+depends_on: ["1.2", "2.2", "2.3", "4.1", "4.3"]
 ---
 
 # Story 6.1 — Playwright Tests for LinkedIn Auto-Extraction, Manual Fallback, and Capture Confirmation

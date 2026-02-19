@@ -28,7 +28,7 @@ The six atom types are:
 Pydantic models in `pipeline/models/atom.py` define the JSON schema that the atomizer LLM must produce:
 
 - `EvidenceRef` — Links an atom back to its source: `artifact_id` (UUID str), `segment_id` (UUID str), `char_offset_start` (int >= 0), `char_offset_end` (int > start), `quote` (non-empty str).
-- `AtomCandidate` — A single extracted atom: `text_canonical` (non-empty str, max 500 chars), `atom_type` (AtomType), `confidence` (float 0.0-1.0), `evidence_refs` (list of EvidenceRef, min length 1).
+- `AtomCandidate` — A single extracted atom: `text_canonical` (non-empty str, max 500 chars), `atom_type` (AtomType), `confidence` (float 0.0-1.0), `domain_tags` (list of str, default empty), `tool_tags` (list of str, default empty), `strength_score` (float 0.0-1.0, optional), `evidence_refs` (list of EvidenceRef, min length 1).
 - `AtomizerOutput` — The complete output for one segment: `segment_id` (UUID str), `candidates` (list of AtomCandidate, may be empty — explicit empty array for segments with no extractable atoms).
 
 Validators enforce: `text_canonical` is stripped and non-empty, `char_offset_end > char_offset_start`, `confidence` is clamped to [0.0, 1.0], and `atom_type` is a valid enum member.

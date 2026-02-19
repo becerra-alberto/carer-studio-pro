@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium
-depends_on: ["3.2"]
+depends_on: ["1.3", "3.2"]
 ---
 
 # Story 3.3 — Implement Boilerplate Detection via MinHash/LSH

@@ -7,13 +7,13 @@
 
 # [batch:1] — foundational infrastructure (all independent, zero file overlap)
 1.1 | Create SQLite Schema Migration and Migration Runner
-1.2 | Create FastAPI Server with /capture and /status Endpoints
 1.3 | Create Python Project Configuration and Shared Config Module
 1.4 | Create Atom Type Taxonomy and Pydantic Models
 1.5 | Create Versioned Atomizer Prompt File
 2.1 | Create Extension Manifest and Selectors Constants
 
-# [batch:2] — module implementation + test infrastructure (depends on batch 1)
+# [batch:2] — server, modules, test infrastructure (depends on batch 1)
+1.2 | Create FastAPI Server with /capture and /status Endpoints
 2.2 | Implement Content Script for LinkedIn DOM Extraction
 2.3 | Implement Popup UI with Preview, Confirmation, Manual Fallback, and Error Handling
 3.1 | Implement File Extractors for PDF, DOCX, TXT, and Markdown

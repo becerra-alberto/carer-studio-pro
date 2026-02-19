@@ -26,7 +26,7 @@ Foreign keys are enforced (`PRAGMA foreign_keys = ON`). Indexes are added on fre
 ### AC1: Full Schema Created
 - **Given** the file `db/migrations/001_initial_schema.sql` exists
 - **When** the migration is applied to a fresh SQLite database
-- **Then** six tables are created (`artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`) with all columns, UUID primary keys, CHECK constraints for enums, foreign keys, NOT NULL constraints, and default values as specified in the PRD (FR-40 through FR-44)
+- **Then** seven tables are created (`artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`, `failed_atomization`) with all columns, UUID primary keys, CHECK constraints for enums, foreign keys, NOT NULL constraints, and default values as specified in the PRD (FR-40 through FR-44). The `atoms` table includes `confidential` (boolean default false), `suggested_merge_target` (nullable text), `domain_tags` (text/JSON), `tool_tags` (text/JSON), and `strength_score` (real) columns. The `segments` table includes `boilerplate_status` (text) and `boilerplate_reclassified` (boolean default false) columns.
 
 ### AC2: Migration Runner Applies Pending Migrations
 - **Given** a database with no `_migrations` table (fresh state)
@@ -51,7 +51,7 @@ Foreign keys are enforced (`PRAGMA foreign_keys = ON`). Indexes are added on fre
 ## Test Definition
 
 ### Unit Tests
-- `test_fresh_migration_creates_all_tables` — Apply migrations to an in-memory SQLite DB; assert all 6 tables plus `_migrations` exist.
+- `test_fresh_migration_creates_all_tables` — Apply migrations to an in-memory SQLite DB; assert all 7 tables (`artifacts`, `segments`, `roles`, `atoms`, `atom_sources`, `applications`, `failed_atomization`) plus `_migrations` exist.
 - `test_migrations_table_records_applied` — After running, assert `_migrations` contains one row with filename `001_initial_schema.sql` and a valid ISO timestamp.
 - `test_idempotent_rerun` — Run migrator twice on the same DB; assert no errors and `_migrations` still has exactly one row.
 - `test_column_constraints` — Insert a row into `artifacts` with an invalid `artifact_type` value; assert CHECK constraint raises an error.
@@ -65,6 +65,6 @@ Foreign keys are enforced (`PRAGMA foreign_keys = ON`). Indexes are added on fre
 - `test_migrator_with_real_file_db` — Use a temp file-based SQLite DB (not in-memory) to verify WAL mode and file locking behavior.
 
 ## Files to Create/Modify
-- `db/migrations/001_initial_schema.sql` — Full DDL for artifacts, segments, roles, atoms, atom_sources, applications tables with constraints and indexes (create)
+- `db/migrations/001_initial_schema.sql` — Full DDL for artifacts, segments, roles, atoms, atom_sources, applications, and failed_atomization tables with constraints and indexes. The `atoms` table must include `confidential` (boolean), `suggested_merge_target` (text nullable), `domain_tags` (text/JSON), `tool_tags` (text/JSON), and `strength_score` (real). The `segments` table must include `boilerplate_status` (text) and `boilerplate_reclassified` (boolean) columns. (create)
 - `pipeline/db/migrator.py` — Migration runner: reads migration dir, tracks applied in `_migrations`, applies pending in order, callable as CLI (create)
 - `pipeline/db/__init__.py` — Package init, exports `run_migrations` and DB connection helper (create)

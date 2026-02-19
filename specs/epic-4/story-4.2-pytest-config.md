@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: small
-depends_on: ["1.1"]
+depends_on: ["1.1", "1.3"]
 ---
 
 # Story 4.2 — Create pytest Configuration, Conftest with Temp DB Factory, and Coverage Config

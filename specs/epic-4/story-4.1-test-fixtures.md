@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium
-depends_on: ["2.1"]
+depends_on: ["1.3", "1.4", "2.1"]
 ---
 
 # Story 4.1 — Create Test Fixtures: Mock LinkedIn HTML, Sample Documents, Claude Shim
