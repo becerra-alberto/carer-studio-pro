@@ -220,6 +220,27 @@ class TestConfidentialAction:
         assert row[1] == 1
 
 
+class TestAcceptUpdatesTimestamp:
+    def test_review_accept_updates_timestamp(self):
+        """AC4: Accept refreshes updated_at timestamp."""
+        conn = _setup_db()
+        _, _, atom_id = _create_test_atom(conn)
+
+        before = conn.execute(
+            "SELECT updated_at FROM atoms WHERE atom_id = ?", (atom_id,)
+        ).fetchone()[0]
+
+        import time
+        time.sleep(0.01)  # Ensure timestamp differs
+
+        action_accept(conn, atom_id)
+
+        after = conn.execute(
+            "SELECT updated_at FROM atoms WHERE atom_id = ?", (atom_id,)
+        ).fetchone()[0]
+        assert after != before
+
+
 class TestSkipAction:
     def test_skip_leaves_unchanged(self):
         conn = _setup_db()
@@ -340,6 +361,45 @@ class TestPendingCount:
 
         output_text = out.getvalue()
         assert "3 atoms remaining for review" in output_text
+
+    def test_review_resume_shows_correct_pending_count(self):
+        """AC5: 5 atoms, 2 accepted — review shows 3 pending remaining."""
+        conn = _setup_db()
+        atoms = []
+        for i in range(5):
+            _, _, aid = _create_test_atom(conn, text_canonical=f"Count atom {i}")
+            atoms.append(aid)
+
+        # Accept first 2 directly
+        action_accept(conn, atoms[0])
+        action_accept(conn, atoms[1])
+
+        # Start review — should show 3 remaining
+        inp = io.StringIO("")  # EOF immediately
+        out = io.StringIO()
+        run_review(conn, input_fn=inp, output_fn=out)
+
+        output_text = out.getvalue()
+        assert "3 atoms remaining" in output_text
+
+    def test_review_resume_skips_accepted(self):
+        """AC5: Resume starts from first pending atom, not the first overall."""
+        conn = _setup_db()
+        atoms = []
+        for i in range(3):
+            _, _, aid = _create_test_atom(conn, text_canonical=f"Resume atom {i}")
+            atoms.append(aid)
+
+        # Accept first atom
+        action_accept(conn, atoms[0])
+
+        # Start review — first presented should be atoms[1]
+        inp = io.StringIO("a\n")
+        out = io.StringIO()
+        run_review(conn, input_fn=inp, output_fn=out)
+
+        output_text = out.getvalue()
+        assert "Resume atom 1" in output_text
 
     def test_no_pending_atoms_message(self):
         conn = _setup_db()

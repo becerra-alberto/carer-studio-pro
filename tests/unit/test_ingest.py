@@ -111,6 +111,113 @@ class TestHashSkip:
         assert "1 skipped (already processed)" in report2
         assert "0 successfully processed" in report2
 
+    def test_hash_skip_existing_file(self, tmp_path: Path):
+        """AC1: File with existing hash is skipped, no new rows inserted."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "doc.txt", "some content")
+
+        run_ingestion(inbox, db_path)
+        conn = get_connection(str(db_path))
+        try:
+            count_before = _count_rows(conn, "artifacts")
+            seg_before = _count_rows(conn, "segments")
+        finally:
+            conn.close()
+
+        # Second run — same file
+        run_ingestion(inbox, db_path)
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == count_before
+            assert _count_rows(conn, "segments") == seg_before
+        finally:
+            conn.close()
+
+    def test_hash_skip_logs_message(self, tmp_path: Path, caplog):
+        """AC1: Log contains 'already processed' when file is skipped."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "doc.txt", "some content")
+
+        run_ingestion(inbox, db_path)
+
+        import logging
+        with caplog.at_level(logging.INFO, logger="pipeline.ingest"):
+            run_ingestion(inbox, db_path)
+
+        assert any("already processed" in rec.message.lower() for rec in caplog.records)
+
+    def test_hash_skip_new_file_processed(self, tmp_path: Path):
+        """AC2: One already-processed file and one new file — only new file ingested."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "existing.txt", "already here")
+
+        run_ingestion(inbox, db_path)
+
+        # Add a new file
+        _make_txt(inbox, "new_file.txt", "brand new content")
+
+        report = run_ingestion(inbox, db_path)
+        assert "1 skipped (already processed)" in report
+        assert "1 successfully processed" in report
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 2
+        finally:
+            conn.close()
+
+    def test_hash_computed_correctly(self, tmp_path: Path):
+        """SHA-256 stored in DB matches manual computation of the file."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        f = _make_txt(inbox, "resume.txt", "Senior engineer at ACME Corp")
+
+        expected_hash = compute_sha256(f)
+
+        run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            stored_hash = conn.execute(
+                "SELECT file_hash FROM artifacts"
+            ).fetchone()[0]
+            assert stored_hash == expected_hash
+        finally:
+            conn.close()
+
+    def test_hash_skip_modified_file_reprocessed(self, tmp_path: Path):
+        """Modified file (different hash) is re-ingested as new artifact."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        f = _make_txt(inbox, "doc.txt", "original content")
+
+        run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 1
+        finally:
+            conn.close()
+
+        # Modify the file content (different hash)
+        f.write_text("modified content entirely different", encoding="utf-8")
+
+        run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 2
+        finally:
+            conn.close()
+
 
 # ---------------------------------------------------------------------------
 # Unit: Text normalization
@@ -244,6 +351,92 @@ class TestTransactionSafety:
         try:
             assert _count_rows(conn, "artifacts") == 0
             assert _count_rows(conn, "segments") == 0
+        finally:
+            conn.close()
+
+    def test_transaction_rollback_on_artifact_error(self, tmp_path: Path):
+        """Monkeypatch segment insertion to raise, assert artifacts table unchanged."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "bad.txt", "Content that will fail during segmentation")
+
+        with patch("pipeline.ingest.segment_text", side_effect=RuntimeError("boom")):
+            run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 0
+        finally:
+            conn.close()
+
+    def test_transaction_rollback_on_segment_error(self, tmp_path: Path):
+        """Artifact INSERT succeeds but segment insert raises — both tables unchanged."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "bad.txt", "Content that will fail during segmentation")
+
+        with patch("pipeline.ingest.segment_text", side_effect=RuntimeError("segment boom")):
+            run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 0
+            assert _count_rows(conn, "segments") == 0
+        finally:
+            conn.close()
+
+    def test_transaction_rollback_preserves_existing_data(self, tmp_path: Path):
+        """Pre-populated artifact survives a failed ingest of a new file."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+
+        # Successfully ingest one file first
+        _make_txt(inbox, "good.txt", "Good content")
+        run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 1
+            existing_id = conn.execute("SELECT artifact_id FROM artifacts").fetchone()[0]
+        finally:
+            conn.close()
+
+        # Add a new file that will fail
+        _make_txt(inbox, "new_bad.txt", "Will fail")
+        with patch("pipeline.ingest.segment_text", side_effect=RuntimeError("boom")):
+            run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            # Existing artifact is untouched
+            assert _count_rows(conn, "artifacts") == 1
+            surviving_id = conn.execute("SELECT artifact_id FROM artifacts").fetchone()[0]
+            assert surviving_id == existing_id
+        finally:
+            conn.close()
+
+    def test_transaction_success_commits_all(self, tmp_path: Path):
+        """Successful ingest commits both artifact and segments."""
+        db_path = _setup_db(tmp_path)
+        inbox = tmp_path / "inbox"
+        inbox.mkdir()
+        _make_txt(inbox, "doc.txt", "EXPERIENCE\n\n- Led team of 5\n- Shipped product")
+
+        run_ingestion(inbox, db_path)
+
+        conn = get_connection(str(db_path))
+        try:
+            assert _count_rows(conn, "artifacts") == 1
+            assert _count_rows(conn, "segments") >= 1
+            # Verify segments reference the correct artifact
+            artifact_id = conn.execute("SELECT artifact_id FROM artifacts").fetchone()[0]
+            seg_artifact_ids = [
+                row[0] for row in conn.execute("SELECT artifact_id FROM segments").fetchall()
+            ]
+            assert all(aid == artifact_id for aid in seg_artifact_ids)
         finally:
             conn.close()
 
