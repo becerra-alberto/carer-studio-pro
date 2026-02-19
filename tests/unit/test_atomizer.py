@@ -1,0 +1,417 @@
+"""Tests for the atomization orchestrator (pipeline/atomizer.py)."""
+
+import json
+import sqlite3
+import uuid
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from pydantic import ValidationError
+
+from pipeline.atomizer import (
+    ATOMIZABLE_SEGMENT_TYPES,
+    SKIP_BOILERPLATE,
+    atomize,
+    _fetch_segments,
+    _store_atom,
+    _store_failure,
+)
+from pipeline.db.migrator import get_connection, run_migrations
+from pipeline.llm import LLMInvocationError, LLMParseError
+from pipeline.models import AtomCandidate, AtomizerOutput, EvidenceRef
+
+MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "db" / "migrations"
+
+
+# ---- Helpers ----
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _make_artifact(conn: sqlite3.Connection, artifact_id: str | None = None) -> str:
+    aid = artifact_id or _uuid()
+    conn.execute(
+        """INSERT INTO artifacts (artifact_id, artifact_type, source_path,
+           imported_at, text_raw, text_clean, file_hash)
+           VALUES (?, 'resume', '/test/resume.pdf', '2026-01-01T00:00:00Z',
+                   'raw text', 'clean text', ?)""",
+        (aid, _uuid()),
+    )
+    conn.commit()
+    return aid
+
+
+def _make_segment(
+    conn: sqlite3.Connection,
+    artifact_id: str,
+    segment_id: str | None = None,
+    segment_type: str = "bullet",
+    boilerplate_status: str = "unique_claim",
+    segment_text: str = "Led migration of 3 services to Kubernetes, reducing deploy time by 40%",
+) -> str:
+    sid = segment_id or _uuid()
+    conn.execute(
+        """INSERT INTO segments (segment_id, artifact_id, segment_text,
+           segment_type, boilerplate_status, start_offset, end_offset)
+           VALUES (?, ?, ?, ?, ?, 0, ?)""",
+        (sid, artifact_id, segment_text, segment_type, boilerplate_status, len(segment_text)),
+    )
+    conn.commit()
+    return sid
+
+
+def _valid_llm_response(segment_id: str, artifact_id: str) -> dict:
+    """Return a valid AtomizerOutput dict for testing."""
+    return {
+        "segment_id": segment_id,
+        "candidates": [
+            {
+                "text_canonical": "Led migration of 3 services to Kubernetes, reducing deploy time by 40%",
+                "atom_type": "achievement",
+                "confidence": 0.92,
+                "domain_tags": ["cloud", "infrastructure"],
+                "tool_tags": ["kubernetes", "docker"],
+                "strength_score": 0.85,
+                "evidence_refs": [
+                    {
+                        "artifact_id": artifact_id,
+                        "segment_id": segment_id,
+                        "char_offset_start": 0,
+                        "char_offset_end": 72,
+                        "quote": "Led migration of 3 services to Kubernetes, reducing deploy time by 40%",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def _invalid_schema_response(segment_id: str) -> dict:
+    """Return JSON that parses but fails Pydantic validation (missing atom_type)."""
+    return {
+        "segment_id": segment_id,
+        "candidates": [
+            {
+                "text_canonical": "Something",
+                # atom_type missing
+                "confidence": 0.5,
+                "evidence_refs": [
+                    {
+                        "artifact_id": "art-001",
+                        "segment_id": segment_id,
+                        "char_offset_start": 0,
+                        "char_offset_end": 9,
+                        "quote": "Something",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+# ---- Fixtures ----
+
+@pytest.fixture
+def tmp_db(tmp_path):
+    return str(tmp_path / "test.db")
+
+
+@pytest.fixture
+def migrated_db(tmp_db):
+    run_migrations(tmp_db, MIGRATIONS_DIR)
+    return tmp_db
+
+
+@pytest.fixture
+def db_conn(migrated_db):
+    conn = get_connection(migrated_db)
+    yield conn
+    conn.close()
+
+
+# ---- Unit Tests ----
+
+class TestAtomizerValidOutput:
+    def test_atomizer_valid_output_stores_atom(self, db_conn):
+        """Valid schema-conformant output creates pending atom record."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        llm_response = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=llm_response):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        assert stats["failures"] == 0
+
+        row = db_conn.execute(
+            "SELECT atom_type, text_canonical, review_status FROM atoms"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == "achievement"
+        assert "migration" in row[1]
+        assert row[2] == "pending"
+
+    def test_atomizer_atom_has_evidence_refs(self, db_conn):
+        """Stored atom links back to source segment and artifact."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        llm_response = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=llm_response):
+            atomize(db_conn)
+
+        # Check atom_sources join table
+        row = db_conn.execute(
+            "SELECT segment_id, artifact_id, quote FROM atom_sources"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == seg_id
+        assert row[1] == art_id
+        assert "migration" in row[2]
+
+        # Check evidence_refs JSON on atom
+        atom_row = db_conn.execute(
+            "SELECT evidence_refs FROM atoms"
+        ).fetchone()
+        refs = json.loads(atom_row[0])
+        assert len(refs) == 1
+        assert refs[0]["segment_id"] == seg_id
+        assert refs[0]["artifact_id"] == art_id
+
+
+class TestAtomizerFailures:
+    def test_atomizer_invalid_schema_quarantined(self, db_conn):
+        """Missing required field triggers failed_atomization entry."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        bad_response = _invalid_schema_response(seg_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=bad_response):
+            stats = atomize(db_conn)
+
+        assert stats["failures"] == 1
+        assert stats["atoms_created"] == 0
+
+        row = db_conn.execute(
+            "SELECT segment_id, raw_output, schema_error FROM failed_atomization"
+        ).fetchone()
+        assert row is not None
+        assert row[0] == seg_id
+        assert "atom_type" in row[2].lower() or "field required" in row[2].lower()
+
+    def test_atomizer_no_atom_on_failure(self, db_conn):
+        """Failed validation creates zero atom records."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        bad_response = _invalid_schema_response(seg_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=bad_response):
+            atomize(db_conn)
+
+        count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert count == 0
+
+    def test_atomizer_continues_after_failure(self, db_conn):
+        """One failed segment does not block subsequent segments."""
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="Bad segment text")
+        seg2 = _make_segment(db_conn, art_id, segment_text="Good segment text")
+
+        bad_resp = _invalid_schema_response(seg1)
+        good_resp = _valid_llm_response(seg2, art_id)
+
+        def mock_invoke(prompt_name, variables, **kwargs):
+            if variables["segment_id"] == seg1:
+                return bad_resp
+            return good_resp
+
+        with patch("pipeline.atomizer.invoke", side_effect=mock_invoke):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        assert stats["failures"] == 1
+        assert stats["segments_processed"] == 2
+
+    def test_atomizer_handles_parse_error(self, db_conn):
+        """LLMParseError is caught and quarantined."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+
+        with patch("pipeline.atomizer.invoke", side_effect=LLMParseError("Not JSON")):
+            stats = atomize(db_conn)
+
+        assert stats["failures"] == 1
+        assert stats["atoms_created"] == 0
+
+        row = db_conn.execute(
+            "SELECT schema_error FROM failed_atomization"
+        ).fetchone()
+        assert row is not None
+        assert "Not JSON" in row[0]
+
+    def test_atomizer_handles_invocation_error(self, db_conn):
+        """LLMInvocationError is caught and quarantined."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+
+        with patch("pipeline.atomizer.invoke", side_effect=LLMInvocationError("exit 1")):
+            stats = atomize(db_conn)
+
+        assert stats["failures"] == 1
+        row = db_conn.execute(
+            "SELECT schema_error FROM failed_atomization"
+        ).fetchone()
+        assert "exit 1" in row[0]
+
+
+class TestSegmentFiltering:
+    def test_atomizer_skips_boilerplate_segments(self, db_conn):
+        """Segments typed as boilerplate_generic are not sent to LLM."""
+        art_id = _make_artifact(db_conn)
+        _make_segment(db_conn, art_id, boilerplate_status="boilerplate_generic")
+
+        with patch("pipeline.atomizer.invoke") as mock_invoke:
+            stats = atomize(db_conn)
+            mock_invoke.assert_not_called()
+
+        assert stats["segments_processed"] == 0
+
+    def test_atomizer_skips_header_segments(self, db_conn):
+        """Header segments are not eligible for atomization."""
+        art_id = _make_artifact(db_conn)
+        _make_segment(db_conn, art_id, segment_type="header")
+
+        with patch("pipeline.atomizer.invoke") as mock_invoke:
+            stats = atomize(db_conn)
+            mock_invoke.assert_not_called()
+
+    def test_atomizer_processes_unique_claim_bullet(self, db_conn):
+        """Bullet segments with unique_claim status are processed."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(
+            db_conn, art_id,
+            segment_type="bullet",
+            boilerplate_status="unique_claim",
+        )
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["segments_processed"] == 1
+
+    def test_atomizer_processes_paragraph_unclassified(self, db_conn):
+        """Paragraph segments with unclassified status are processed."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(
+            db_conn, art_id,
+            segment_type="paragraph",
+            boilerplate_status="unclassified",
+        )
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["segments_processed"] == 1
+
+
+# ---- Integration Tests ----
+
+class TestAtomizerIntegration:
+    def test_atomize_bullet_segment_end_to_end(self, db_conn):
+        """Create a real bullet segment, run atomizer with mocked LLM returning
+        valid JSON, verify atom in DB with correct evidence_refs."""
+        art_id = _make_artifact(db_conn)
+        seg_text = "Led migration of 3 services to Kubernetes, reducing deploy time by 40%"
+        seg_id = _make_segment(db_conn, art_id, segment_text=seg_text)
+
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        assert stats["failures"] == 0
+
+        # Verify atom record
+        atom = db_conn.execute(
+            "SELECT atom_id, atom_type, text_canonical, review_status FROM atoms"
+        ).fetchone()
+        assert atom is not None
+        assert atom[1] == "achievement"
+        assert atom[3] == "pending"
+
+        # Verify atom_sources link
+        source = db_conn.execute(
+            "SELECT segment_id, artifact_id, start_offset, end_offset, quote FROM atom_sources WHERE atom_id = ?",
+            (atom[0],),
+        ).fetchone()
+        assert source is not None
+        assert source[0] == seg_id
+        assert source[1] == art_id
+        assert source[2] == 0
+        assert source[3] == 72
+
+    def test_atomize_with_mixed_results(self, db_conn):
+        """3 segments: 1 valid, 1 invalid schema, 1 non-JSON.
+        Verify 1 atom + 2 failed_atomization entries."""
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="Good segment")
+        seg2 = _make_segment(db_conn, art_id, segment_text="Bad schema segment")
+        seg3 = _make_segment(db_conn, art_id, segment_text="Non-JSON segment")
+
+        valid_resp = _valid_llm_response(seg1, art_id)
+        invalid_resp = _invalid_schema_response(seg2)
+
+        call_count = 0
+
+        def mock_invoke(prompt_name, variables, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            sid = variables["segment_id"]
+            if sid == seg1:
+                return valid_resp
+            elif sid == seg2:
+                return invalid_resp
+            else:
+                raise LLMParseError("Not valid JSON")
+
+        with patch("pipeline.atomizer.invoke", side_effect=mock_invoke):
+            stats = atomize(db_conn)
+
+        assert stats["atoms_created"] == 1
+        assert stats["failures"] == 2
+        assert stats["segments_processed"] == 3
+
+        atom_count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert atom_count == 1
+
+        fail_count = db_conn.execute("SELECT COUNT(*) FROM failed_atomization").fetchone()[0]
+        assert fail_count == 2
+
+    def test_failed_atomization_queryable(self, db_conn):
+        """Failed entries can be queried by segment_id for retry/debugging."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        bad_resp = _invalid_schema_response(seg_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=bad_resp):
+            atomize(db_conn)
+
+        rows = db_conn.execute(
+            "SELECT segment_id, raw_output, schema_error, prompt_file, prompt_version, failed_at "
+            "FROM failed_atomization WHERE segment_id = ?",
+            (seg_id,),
+        ).fetchall()
+        assert len(rows) == 1
+        row = rows[0]
+        assert row[0] == seg_id
+        assert row[1]  # raw_output not empty
+        assert row[2]  # schema_error not empty
+        assert row[3]  # prompt_file not empty
+        assert row[4]  # prompt_version not empty
+        assert row[5]  # failed_at not empty
