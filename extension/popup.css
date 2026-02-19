@@ -1,0 +1,179 @@
+/* Popup styles — all UI states with clear visual transitions */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  color: #333;
+  width: 360px;
+  min-height: 200px;
+  padding: 16px;
+  background: #fafafa;
+}
+
+h1 {
+  font-size: 18px;
+  margin-bottom: 12px;
+  color: #1a1a1a;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 8px 0;
+  color: #444;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #ddd;
+  margin: 12px 0;
+}
+
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  margin: 8px 0 4px;
+}
+
+input[type="text"],
+textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  background: #fff;
+}
+
+input[type="text"]:focus,
+textarea:focus {
+  outline: none;
+  border-color: #0a66c2;
+  box-shadow: 0 0 0 2px rgba(10, 102, 194, 0.2);
+}
+
+textarea {
+  resize: vertical;
+}
+
+button {
+  display: inline-block;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+#btn-capture,
+#btn-manual-submit,
+#btn-confirm {
+  background: #0a66c2;
+  color: #fff;
+  width: 100%;
+  margin-top: 8px;
+}
+
+#btn-capture:hover:not(:disabled),
+#btn-manual-submit:hover:not(:disabled),
+#btn-confirm:hover:not(:disabled) {
+  background: #004182;
+}
+
+#btn-cancel {
+  background: #e0e0e0;
+  color: #333;
+  width: 100%;
+  margin-top: 8px;
+}
+
+#btn-cancel:hover:not(:disabled) {
+  background: #ccc;
+}
+
+#btn-try-again {
+  background: #d32f2f;
+  color: #fff;
+  width: 100%;
+  margin-top: 8px;
+}
+
+#btn-try-again:hover:not(:disabled) {
+  background: #b71c1c;
+}
+
+.button-row {
+  display: flex;
+  gap: 8px;
+}
+
+.button-row button {
+  flex: 1;
+}
+
+/* UI state visibility */
+
+.hidden {
+  display: none !important;
+}
+
+/* Preview card */
+
+#preview-card {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+#preview-card p {
+  margin-bottom: 6px;
+  line-height: 1.4;
+}
+
+#preview-card p:last-child {
+  margin-bottom: 0;
+}
+
+/* Status messages */
+
+.status-msg {
+  color: #555;
+  font-style: italic;
+  padding: 16px 0;
+  text-align: center;
+}
+
+.success-msg {
+  color: #2e7d32;
+  font-weight: 600;
+  padding: 8px 0;
+}
+
+.error-msg {
+  color: #d32f2f;
+  font-weight: 500;
+  padding: 8px 0;
+  line-height: 1.4;
+}
+
+#success-app-id {
+  font-family: monospace;
+  color: #0a66c2;
+}
