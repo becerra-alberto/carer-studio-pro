@@ -402,3 +402,110 @@ def test_shingle_empty():
     """Empty text produces a single empty shingle."""
     shingles = _shingle("", n=3)
     assert shingles == {""}
+
+
+# ---------------------------------------------------------------------------
+# Spec-required tests (Story 5.2 Test Definition)
+# ---------------------------------------------------------------------------
+
+def test_boilerplate_flags_repeated_text():
+    """AC3: Repeated segment across two documents is classified as boilerplate_generic."""
+    shared_text = "I am writing to express my interest in the position"
+    config = BoilerplateConfig(generic_pct=0.50, reusable_pct=0.20, generic_abs=100)
+
+    seg1 = _seg(shared_text, artifact_id="doc_a")
+    seg2 = _seg(shared_text, artifact_id="doc_b")
+    unique1 = _seg("Architected a distributed microservices platform serving millions of daily users", artifact_id="doc_a")
+    unique2 = _seg("Designed real-time fraud detection pipeline reducing financial losses significantly", artifact_id="doc_b")
+
+    results = classify_segments([seg1, seg2, unique1, unique2], config=config)
+    result_map = {r.segment_id: r.classification for r in results}
+
+    assert result_map[seg1.segment_id] == "boilerplate_generic"
+    assert result_map[seg2.segment_id] == "boilerplate_generic"
+    assert result_map[unique1.segment_id] == "unique_claim"
+    assert result_map[unique2.segment_id] == "unique_claim"
+
+
+def test_boilerplate_unique_segments_classified():
+    """Segments appearing in only one document are classified as unique_claim."""
+    segments = [
+        _seg("Led engineering team to deliver a new authentication microservice", artifact_id="doc1"),
+        _seg("Implemented real-time notification system using WebSocket connections", artifact_id="doc2"),
+        _seg("Designed data pipeline processing terabytes of clickstream events daily", artifact_id="doc3"),
+    ]
+    results = classify_segments(segments)
+    for r in results:
+        assert r.classification == "unique_claim"
+
+
+def test_boilerplate_moderate_frequency():
+    """Segment appearing in 2 of 5 documents (40%) classified as boilerplate_reusable."""
+    config = BoilerplateConfig(generic_pct=0.50, reusable_pct=0.20, generic_abs=100)
+    shared = "Seeking a challenging position where I can leverage my technical expertise and leadership"
+    segments = [
+        _seg(shared, artifact_id="doc0"),
+        _seg(shared, artifact_id="doc1"),
+        _seg("Unique achievement alpha with specific details about project delivery", artifact_id="doc2"),
+        _seg("Unique achievement beta with distinct metrics and impact measurements", artifact_id="doc3"),
+        _seg("Unique achievement gamma describing specialized domain work and outcomes", artifact_id="doc4"),
+    ]
+    results = classify_segments(segments, config=config)
+    result_map = {r.segment_id: r.classification for r in results}
+
+    assert result_map[segments[0].segment_id] == "boilerplate_reusable"
+    assert result_map[segments[1].segment_id] == "boilerplate_reusable"
+    for seg in segments[2:]:
+        assert result_map[seg.segment_id] == "unique_claim"
+
+
+def test_boilerplate_does_not_delete_accepted_atoms():
+    """AC4: Reclassification updates boilerplate_status but does not delete accepted atoms."""
+    conn = _make_test_db()
+    seg_id = "seg-ac4"
+    artifact_id = "art-ac4"
+    atom_id = "atom-ac4"
+
+    conn.execute("INSERT INTO artifacts (artifact_id) VALUES (?)", (artifact_id,))
+    conn.execute(
+        """INSERT INTO segments (segment_id, artifact_id, segment_text, boilerplate_status)
+           VALUES (?, ?, 'Some unique claim text', 'unique_claim')""",
+        (seg_id, artifact_id),
+    )
+    conn.execute(
+        """INSERT INTO atoms (atom_id, text_canonical, review_status, created_at, updated_at)
+           VALUES (?, 'Achieved something important', 'accepted', '', '')""",
+        (atom_id,),
+    )
+    conn.execute(
+        """INSERT INTO atom_sources (atom_id, segment_id, artifact_id, quote)
+           VALUES (?, ?, ?, 'verbatim quote')""",
+        (atom_id, seg_id, artifact_id),
+    )
+    conn.commit()
+
+    results = [ClassificationResult(
+        segment_id=seg_id,
+        classification="boilerplate_generic",
+        cluster_id="cluster_99",
+    )]
+    apply_classification_to_db(conn, results)
+
+    row = conn.execute(
+        "SELECT boilerplate_status, boilerplate_reclassified FROM segments WHERE segment_id = ?",
+        (seg_id,),
+    ).fetchone()
+    assert row[0] == "boilerplate_generic"
+    assert row[1] == 1
+
+    atom_row = conn.execute(
+        "SELECT review_status FROM atoms WHERE atom_id = ?", (atom_id,)
+    ).fetchone()
+    assert atom_row is not None
+    assert atom_row[0] == "accepted"
+
+
+def test_boilerplate_with_no_documents():
+    """Run detector with zero segments, assert no errors and no classifications."""
+    results = classify_segments([])
+    assert results == []
