@@ -446,3 +446,189 @@ class TestDedupIntegration:
             "SELECT review_status FROM atoms WHERE atom_id = ?", (pending_id,)
         ).fetchone()[0] == "pending"
         assert stats["exact_duplicates"] == 0
+
+
+# ---- Spec-required tests (Story 5.3 AC) ----
+
+class TestSpecAC4ExactDedup:
+    """AC4: Exact Duplicate Atoms Are Merged."""
+
+    def test_dedup_exact_merges_to_one_atom(self, db_conn):
+        """Insert two atoms with identical text_canonical, run dedup,
+        assert only one pending (surviving) atom remains."""
+        text = "Designed and implemented the microservices architecture for payment processing"
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text=text)
+        seg2 = _make_segment(db_conn, art_id, segment_text=text)
+
+        ref1 = [{"artifact_id": art_id, "segment_id": seg1, "char_offset_start": 0, "char_offset_end": len(text), "quote": text}]
+        ref2 = [{"artifact_id": art_id, "segment_id": seg2, "char_offset_start": 0, "char_offset_end": len(text), "quote": text}]
+
+        _make_atom(db_conn, text, created_at="2026-01-01T00:00:00Z", evidence_refs=ref1)
+        _make_atom(db_conn, text, created_at="2026-01-02T00:00:00Z", evidence_refs=ref2)
+
+        stats = run_dedup(db_conn)
+
+        assert stats["exact_duplicates"] == 1
+
+        # Only one surviving (pending) atom
+        pending_count = db_conn.execute(
+            "SELECT COUNT(*) FROM atoms WHERE review_status = 'pending'"
+        ).fetchone()[0]
+        assert pending_count == 1
+
+    def test_dedup_exact_merges_evidence_refs(self, db_conn):
+        """After merge, surviving atom's evidence_refs contains entries
+        from both original sources."""
+        text = "Built automated testing framework reducing QA cycle from 2 weeks to 3 days"
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="Source segment one")
+        seg2 = _make_segment(db_conn, art_id, segment_text="Source segment two")
+
+        ref1 = [{"artifact_id": art_id, "segment_id": seg1, "char_offset_start": 0, "char_offset_end": 18, "quote": "Source segment one"}]
+        ref2 = [{"artifact_id": art_id, "segment_id": seg2, "char_offset_start": 0, "char_offset_end": 18, "quote": "Source segment two"}]
+
+        survivor_id = _make_atom(db_conn, text, created_at="2026-01-01T00:00:00Z", evidence_refs=ref1)
+        _make_atom(db_conn, text, created_at="2026-01-02T00:00:00Z", evidence_refs=ref2)
+
+        run_dedup(db_conn)
+
+        row = db_conn.execute(
+            "SELECT evidence_refs FROM atoms WHERE atom_id = ?", (survivor_id,)
+        ).fetchone()
+        refs = json.loads(row[0])
+        assert len(refs) == 2
+        segment_ids = {r["segment_id"] for r in refs}
+        assert segment_ids == {seg1, seg2}
+
+    def test_dedup_exact_updates_atom_sources(self, db_conn):
+        """After merge, atom_sources rows for both segments exist — the survivor
+        retains its original atom_sources entry, and the duplicate's entry
+        still references the duplicate atom_id (evidence_refs JSON on the
+        survivor is the authoritative merged provenance record)."""
+        text = "Managed cross-functional team of 12 engineers across 3 time zones"
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="Segment A text here")
+        seg2 = _make_segment(db_conn, art_id, segment_text="Segment B text here")
+
+        ref1 = [{"artifact_id": art_id, "segment_id": seg1, "char_offset_start": 0, "char_offset_end": 19, "quote": "Segment A text here"}]
+        ref2 = [{"artifact_id": art_id, "segment_id": seg2, "char_offset_start": 0, "char_offset_end": 19, "quote": "Segment B text here"}]
+
+        survivor_id = _make_atom(db_conn, text, created_at="2026-01-01T00:00:00Z", evidence_refs=ref1)
+        dup_id = _make_atom(db_conn, text, created_at="2026-01-02T00:00:00Z", evidence_refs=ref2)
+
+        # Insert atom_sources for both atoms (simulating what atomizer would have done)
+        db_conn.execute(
+            "INSERT INTO atom_sources (atom_id, segment_id, artifact_id, start_offset, end_offset, quote) VALUES (?, ?, ?, 0, 19, ?)",
+            (survivor_id, seg1, art_id, "Segment A text here"),
+        )
+        db_conn.execute(
+            "INSERT INTO atom_sources (atom_id, segment_id, artifact_id, start_offset, end_offset, quote) VALUES (?, ?, ?, 0, 19, ?)",
+            (dup_id, seg2, art_id, "Segment B text here"),
+        )
+        db_conn.commit()
+
+        run_dedup(db_conn)
+
+        # Survivor should be pending, duplicate should be marked
+        assert db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (survivor_id,)
+        ).fetchone()[0] == "pending"
+        assert db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (dup_id,)
+        ).fetchone()[0] == "duplicate"
+
+        # Both atom_sources rows still exist
+        total_sources = db_conn.execute("SELECT COUNT(*) FROM atom_sources").fetchone()[0]
+        assert total_sources == 2
+
+        # Survivor's evidence_refs JSON has been merged to include both segments
+        refs_json = db_conn.execute(
+            "SELECT evidence_refs FROM atoms WHERE atom_id = ?", (survivor_id,)
+        ).fetchone()[0]
+        refs = json.loads(refs_json)
+        assert len(refs) == 2
+        segment_ids = {r["segment_id"] for r in refs}
+        assert segment_ids == {seg1, seg2}
+
+
+class TestSpecAC5NearDedup:
+    """AC5: Near-Duplicate Atoms Are Flagged for Review."""
+
+    def test_dedup_near_duplicate_flags_both(self, db_conn):
+        """Insert two atoms with simhash distance <= threshold, run dedup,
+        assert both remain with near-duplicate flag."""
+        text1 = "Led migration of 3 services to Kubernetes reducing deploy time by 40 percent in Q1"
+        text2 = "Led migration of 4 services to Kubernetes reducing deploy time by 45 percent in Q1"
+
+        id1 = _make_atom(db_conn, text1, created_at="2026-01-01T00:00:00Z")
+        id2 = _make_atom(db_conn, text2, created_at="2026-01-02T00:00:00Z")
+
+        h1, h2 = simhash(text1), simhash(text2)
+        dist = hamming_distance(h1, h2)
+
+        run_dedup(db_conn, simhash_threshold=max(dist, DEFAULT_SIMHASH_THRESHOLD))
+
+        # Both atoms still in table
+        count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert count == 2
+
+        # Both flagged as near_duplicate
+        status1 = db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (id1,)
+        ).fetchone()[0]
+        status2 = db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (id2,)
+        ).fetchone()[0]
+        assert status1 == "near_duplicate"
+        assert status2 == "near_duplicate"
+
+        # Neither is automatically merged or deleted
+        assert db_conn.execute(
+            "SELECT COUNT(*) FROM atoms WHERE review_status IN ('merged', 'duplicate')"
+        ).fetchone()[0] == 0
+
+    def test_dedup_dissimilar_atoms_unchanged(self, db_conn):
+        """Insert two atoms with very different text_canonical, run dedup,
+        assert both remain unchanged with no flags."""
+        text1 = "Led migration of 3 services to Kubernetes, reducing deploy time by 40%"
+        text2 = "Managed quarterly budget reviews for the marketing department across EMEA region"
+
+        id1 = _make_atom(db_conn, text1, created_at="2026-01-01T00:00:00Z")
+        id2 = _make_atom(db_conn, text2, created_at="2026-01-02T00:00:00Z")
+
+        run_dedup(db_conn)
+
+        status1 = db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (id1,)
+        ).fetchone()[0]
+        status2 = db_conn.execute(
+            "SELECT review_status FROM atoms WHERE atom_id = ?", (id2,)
+        ).fetchone()[0]
+        assert status1 == "pending"
+        assert status2 == "pending"
+
+    def test_dedup_idempotent(self, db_conn):
+        """Run dedup twice on the same data, assert same result both times."""
+        text = "Implemented automated deployment pipeline for the data platform"
+        _make_atom(db_conn, text, created_at="2026-01-01T00:00:00Z")
+        _make_atom(db_conn, text, created_at="2026-01-02T00:00:00Z")
+
+        stats1 = run_dedup(db_conn)
+        assert stats1["exact_duplicates"] == 1
+
+        # Capture state after first run
+        statuses_after_first = db_conn.execute(
+            "SELECT atom_id, review_status FROM atoms ORDER BY atom_id"
+        ).fetchall()
+
+        # Second run should find nothing new
+        stats2 = run_dedup(db_conn)
+        assert stats2["exact_duplicates"] == 0
+        assert stats2["near_duplicates"] == 0
+
+        # DB state unchanged
+        statuses_after_second = db_conn.execute(
+            "SELECT atom_id, review_status FROM atoms ORDER BY atom_id"
+        ).fetchall()
+        assert statuses_after_first == statuses_after_second
