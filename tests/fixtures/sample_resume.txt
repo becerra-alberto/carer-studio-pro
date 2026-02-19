@@ -1,0 +1,6 @@
+John Doe
+Software Engineer
+
+Experience:
+- Led migration of monolithic architecture to microservices, reducing deployment time by 60%
+- Designed and implemented CI/CD pipeline serving 50+ developers
