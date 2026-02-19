@@ -1,0 +1,294 @@
+/* Side panel styles — multi-tab job capture UI */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 14px;
+  color: #333;
+  width: 400px;
+  min-height: 200px;
+  padding: 16px;
+  background: #fafafa;
+}
+
+h1 {
+  font-size: 18px;
+  margin-bottom: 12px;
+  color: #1a1a1a;
+}
+
+h2 {
+  font-size: 15px;
+  margin: 8px 0;
+  color: #444;
+}
+
+hr {
+  border: none;
+  border-top: 1px solid #ddd;
+  margin: 12px 0;
+}
+
+label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #555;
+  margin: 8px 0 4px;
+}
+
+input[type="text"],
+textarea {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 13px;
+  font-family: inherit;
+  background: #fff;
+}
+
+input[type="text"]:focus,
+textarea:focus {
+  outline: none;
+  border-color: #0a66c2;
+  box-shadow: 0 0 0 2px rgba(10, 102, 194, 0.2);
+}
+
+textarea {
+  resize: vertical;
+}
+
+button {
+  display: inline-block;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Primary action buttons */
+#btn-send,
+#btn-manual-submit,
+#btn-done {
+  background: #0a66c2;
+  color: #fff;
+  width: 100%;
+  margin-top: 8px;
+}
+
+#btn-send:hover:not(:disabled),
+#btn-manual-submit:hover:not(:disabled),
+#btn-done:hover:not(:disabled) {
+  background: #004182;
+}
+
+#btn-retry {
+  background: #d32f2f;
+  color: #fff;
+  width: 100%;
+  margin-top: 8px;
+}
+
+#btn-retry:hover:not(:disabled) {
+  background: #b71c1c;
+}
+
+/* UI state visibility */
+
+.hidden {
+  display: none !important;
+}
+
+/* List header with select-all and count */
+
+#list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid #e0e0e0;
+  margin-bottom: 4px;
+}
+
+#select-all-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #444;
+  cursor: pointer;
+  margin: 0;
+}
+
+#selected-count {
+  font-size: 12px;
+  color: #777;
+}
+
+/* Job list */
+
+#job-list,
+#results-list {
+  list-style: none;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.job-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 4px;
+  border-bottom: 1px solid #eee;
+}
+
+.job-item:last-child {
+  border-bottom: none;
+}
+
+.job-item input[type="checkbox"] {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.job-item-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.job-item-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: #1a1a1a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-item-company {
+  font-size: 12px;
+  color: #555;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-item-error {
+  font-size: 12px;
+  color: #d32f2f;
+  font-style: italic;
+}
+
+/* Disabled/non-selectable items */
+.job-item.disabled {
+  opacity: 0.6;
+}
+
+/* Status badges for results */
+
+.result-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #eee;
+}
+
+.result-item:last-child {
+  border-bottom: none;
+}
+
+.result-badge {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 3px;
+}
+
+.result-badge.success {
+  background: #e8f5e9;
+  color: #2e7d32;
+}
+
+.result-badge.failure {
+  background: #ffebee;
+  color: #d32f2f;
+}
+
+.result-item-text {
+  font-size: 13px;
+  color: #333;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Status messages */
+
+.status-msg {
+  color: #555;
+  font-style: italic;
+  padding: 16px 0;
+  text-align: center;
+}
+
+.hint {
+  font-size: 12px;
+  color: #777;
+  text-align: center;
+  padding-bottom: 8px;
+}
+
+.success-msg {
+  color: #2e7d32;
+  font-weight: 600;
+  padding: 8px 0;
+}
+
+.error-msg {
+  color: #d32f2f;
+  font-weight: 500;
+  padding: 8px 0;
+  line-height: 1.4;
+}
+
+/* Results summary */
+
+#results-summary {
+  font-weight: 600;
+  padding: 8px 0;
+  text-align: center;
+}
+
+/* Manual toggle link */
+
+#manual-toggle-container {
+  text-align: center;
+  padding: 12px 0 4px;
+}
+
+#manual-toggle {
+  font-size: 12px;
+  color: #0a66c2;
+  text-decoration: none;
+}
+
+#manual-toggle:hover {
+  text-decoration: underline;
+}

@@ -4,12 +4,14 @@
   "description": "Chrome extension for capturing job descriptions from LinkedIn.",
   "private": true,
   "scripts": {
-    "build": "tsc",
-    "dev": "tsc --watch",
+    "build": "esbuild src/content.ts --bundle --outfile=dist/content.js --format=iife && esbuild src/sidepanel.ts --bundle --outfile=dist/sidepanel.js --format=iife && esbuild src/background.ts --bundle --outfile=dist/background.js --format=iife",
+    "build:watch": "esbuild src/content.ts --bundle --outfile=dist/content.js --format=iife --watch & esbuild src/sidepanel.ts --bundle --outfile=dist/sidepanel.js --format=iife --watch & esbuild src/background.ts --bundle --outfile=dist/background.js --format=iife --watch",
+    "build:tsc": "tsc",
     "clean": "rm -rf dist"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.36",
+    "esbuild": "^0.27.3",
     "typescript": "^5.4.0"
   }
 }

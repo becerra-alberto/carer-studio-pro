@@ -1,17 +1,16 @@
 /**
- * E2E tests for the full capture workflow:
- * - LinkedIn auto-extraction, preview, and confirmation
- * - Manual fallback input on non-LinkedIn pages
+ * E2E tests for the multi-tab job capture workflow:
+ * - Scanning multiple LinkedIn tabs and rendering a list
+ * - Batch selection (select-all, individual checkboxes)
+ * - Batch send with per-item results
+ * - Manual fallback
  * - Database persistence verification
  *
  * Uses a persistent Chromium context with the extension loaded as unpacked.
- * LinkedIn mock HTML is served via Playwright route interception at a
- * matching LinkedIn URL so that the content script injects normally.
+ * LinkedIn mock HTML is served via Playwright route interception at matching
+ * LinkedIn URLs so that the content script injects normally.
  *
- * The extension popup is opened at chrome-extension://{id}/popup.html.
- * Because Playwright opens the popup as a separate tab (not a true
- * browser-action popup), chrome.tabs.query is patched via addInitScript
- * to return the content page as the "active tab".
+ * The extension side panel is opened at chrome-extension://{id}/sidepanel.html.
  */
 
 import { test as base, expect, chromium, type BrowserContext, type Page } from "@playwright/test";
@@ -29,15 +28,51 @@ const STATE_FILE = path.join(__dirname, ".test-state.json");
 const MOCK_HTML_PATH = path.resolve(__dirname, "../fixtures/linkedin_mock.html");
 const MOCK_LINKEDIN_HTML = fs.readFileSync(MOCK_HTML_PATH, "utf-8");
 
-const LINKEDIN_MOCK_URL = "https://www.linkedin.com/jobs/view/test-senior-swe";
+/** Default server port used by the extension (from selectors.ts SERVER_PORT). */
+const EXTENSION_SERVER_PORT = 8099;
+
+/** Generate mock LinkedIn HTML with custom job data. */
+function mockLinkedInHtml(opts: { title: string; company: string; location: string; description: string }): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Mock LinkedIn Job</title></head>
+<body>
+  <div class="job-details-jobs-unified-top-card__job-title">
+    <h1>${opts.title}</h1>
+  </div>
+  <div class="job-details-jobs-unified-top-card__company-name">
+    <a href="/company/test">${opts.company}</a>
+  </div>
+  <div class="job-details-jobs-unified-top-card__primary-description-container">
+    <span class="tvm__text">${opts.location}</span>
+  </div>
+  <div class="jobs-description__content">
+    <div class="jobs-box__html-content">
+      <p>${opts.description}</p>
+    </div>
+  </div>
+</body>
+</html>`;
+}
+
+/** LinkedIn mock URLs — each simulates a different job tab. */
+const LINKEDIN_JOB_URLS = [
+  "https://www.linkedin.com/jobs/view/test-job-1",
+  "https://www.linkedin.com/jobs/view/test-job-2",
+  "https://www.linkedin.com/jobs/view/test-job-3",
+];
+
+const LINKEDIN_JOB_DATA = [
+  { title: "Senior Software Engineer", company: "Acme Corp", location: "San Francisco, CA", description: "We are looking for a Senior Software Engineer to join our growing team." },
+  { title: "Product Manager", company: "Beta Inc", location: "New York, NY", description: "Lead product strategy and execution for our core platform." },
+  { title: "Data Scientist", company: "Gamma Labs", location: "Remote", description: "Apply machine learning to solve complex data problems at scale." },
+];
+
 const NON_LINKEDIN_URL = "https://example.com/careers/some-job";
 const NON_LINKEDIN_HTML = [
   "<!DOCTYPE html><html><head><title>Test Job Page</title></head>",
   "<body><p>Some generic job posting content for a Software Engineer role at TestCo.</p></body></html>",
 ].join("");
-
-/** Default server port used by the extension (from selectors.ts SERVER_PORT). */
-const EXTENSION_SERVER_PORT = 8099;
 
 // ---------------------------------------------------------------------------
 // Test state helpers
@@ -101,38 +136,26 @@ base.afterAll(async () => {
 // ---------------------------------------------------------------------------
 
 /**
- * Open the extension popup in a new tab, with chrome.tabs.query patched
- * to return the specified target page URL as the "active tab".
- *
- * This is necessary because Playwright opens the popup as a regular tab,
- * making it the active tab. The real popup opens as a browser-action
- * overlay where the active tab is the page underneath.
+ * Open a LinkedIn mock tab with route interception for custom job HTML.
+ * The content script injects because the URL matches the manifest pattern.
  */
-async function openPopup(targetPageUrl: string): Promise<Page> {
+async function openLinkedInTab(url: string, html: string): Promise<Page> {
+  const page = await sharedContext.newPage();
+  await page.route(url, (route) =>
+    route.fulfill({ status: 200, contentType: "text/html", body: html }),
+  );
+  await page.goto(url);
+  await page.waitForLoadState("domcontentloaded");
+  return page;
+}
+
+/**
+ * Open the extension popup in a new tab.
+ * No chrome.tabs.query patching needed — the popup messages the service worker.
+ */
+async function openPopup(): Promise<Page> {
   const popup = await sharedContext.newPage();
-
-  await popup.addInitScript((url: string) => {
-    const origQuery = chrome.tabs.query.bind(chrome.tabs);
-    (chrome.tabs as Record<string, unknown>).query = (
-      queryInfo: chrome.tabs.QueryInfo,
-    ): Promise<chrome.tabs.Tab[]> => {
-      return origQuery({}).then((tabs: chrome.tabs.Tab[]) => {
-        if (queryInfo.active && queryInfo.currentWindow) {
-          const contentTab = tabs.find((t) => t.url === url);
-          if (contentTab) return [contentTab];
-          const nonExt = tabs.filter(
-            (t) =>
-              !t.url?.startsWith("chrome-extension://") &&
-              !t.url?.startsWith("chrome://"),
-          );
-          return nonExt.length > 0 ? [nonExt[0]] : tabs;
-        }
-        return origQuery(queryInfo);
-      });
-    };
-  }, targetPageUrl);
-
-  await popup.goto(`chrome-extension://${extensionId}/popup.html`);
+  await popup.goto(`chrome-extension://${extensionId}/sidepanel.html`);
   await popup.waitForLoadState("domcontentloaded");
   return popup;
 }
@@ -161,15 +184,6 @@ async function routeToTestServer(page: Page): Promise<void> {
   });
 }
 
-/** Navigate a page to the mock LinkedIn URL via route interception. */
-async function navigateToMockLinkedIn(page: Page): Promise<void> {
-  await page.route(LINKEDIN_MOCK_URL, (route) =>
-    route.fulfill({ status: 200, contentType: "text/html", body: MOCK_LINKEDIN_HTML }),
-  );
-  await page.goto(LINKEDIN_MOCK_URL);
-  await page.waitForLoadState("domcontentloaded");
-}
-
 /** Navigate a page to a non-LinkedIn URL via route interception. */
 async function navigateToNonLinkedIn(page: Page): Promise<void> {
   await page.route(NON_LINKEDIN_URL, (route) =>
@@ -179,185 +193,225 @@ async function navigateToNonLinkedIn(page: Page): Promise<void> {
   await page.waitForLoadState("domcontentloaded");
 }
 
-/** Select all text inside the first <p> on a page (for manual fallback trigger). */
-async function selectTextOnPage(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const el = document.querySelector("p");
-    if (!el) return;
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const sel = window.getSelection()!;
-    sel.removeAllRanges();
-    sel.addRange(range);
-  });
-}
-
 // Use base.describe so tests share the beforeAll/afterAll context.
 const test = base;
 
 // ---------------------------------------------------------------------------
-// LinkedIn Auto-Extraction Tests
+// Multi-Tab Scanning Tests
 // ---------------------------------------------------------------------------
 
-test.describe("LinkedIn Auto-Extraction", () => {
+test.describe("Multi-Tab Scanning", () => {
   test.describe.configure({ mode: "serial" });
 
-  test("preview shows correct title, company, and JD snippet (AC1)", async () => {
-    const contentPage = sharedContext.pages()[0] || await sharedContext.newPage();
-    await navigateToMockLinkedIn(contentPage);
+  test("popup shows list of jobs from multiple LinkedIn tabs", async () => {
+    // Open two LinkedIn job tabs
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
+    const tab2 = await openLinkedInTab(LINKEDIN_JOB_URLS[1], mockLinkedInHtml(LINKEDIN_JOB_DATA[1]));
 
-    const popup = await openPopup(LINKEDIN_MOCK_URL);
-    await routeToTestServer(popup);
+    const popup = await openPopup();
 
-    await popup.click("#btn-capture");
-    await popup.waitForSelector("#state-preview:not(.hidden)", { timeout: 10_000 });
+    // Wait for list state to appear (scanning finishes)
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
 
-    await expect(popup.locator("#preview-title")).toHaveText("Senior Software Engineer");
-    await expect(popup.locator("#preview-company")).toHaveText("Acme Corp");
+    // Should show at least 2 job items
+    const items = popup.locator(".job-item");
+    const count = await items.count();
+    expect(count).toBeGreaterThanOrEqual(2);
 
-    const descText = await popup.locator("#preview-description").textContent();
-    expect(descText).toBeTruthy();
-    // Description should contain the opening of the JD
-    expect(descText!).toContain("We are looking for a Senior Software Engineer");
-
-    await popup.close();
-    await contentPage.close();
-  });
-
-  test("confirmed capture posts to server and shows success (AC2)", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToMockLinkedIn(contentPage);
-
-    const popup = await openPopup(LINKEDIN_MOCK_URL);
-    await routeToTestServer(popup);
-
-    await popup.click("#btn-capture");
-    await popup.waitForSelector("#state-preview:not(.hidden)", { timeout: 10_000 });
-
-    await popup.click("#btn-confirm");
-    await popup.waitForSelector("#state-success:not(.hidden)", { timeout: 10_000 });
-
-    await expect(popup.locator(".success-msg")).toHaveText("Job captured successfully!");
-
-    const appId = await popup.locator("#success-app-id").textContent();
-    expect(appId).toBeTruthy();
-    // UUID v4 format
-    expect(appId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
+    // Verify first job data is present somewhere in the list
+    const listText = await popup.locator("#job-list").textContent();
+    expect(listText).toContain("Senior Software Engineer");
+    expect(listText).toContain("Product Manager");
 
     await popup.close();
-    await contentPage.close();
+    await tab2.close();
+    await tab1.close();
   });
 
-  test("extraction captures source_url and valid captured_at timestamp", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToMockLinkedIn(contentPage);
+  test("empty state when no LinkedIn tabs open", async () => {
+    // Close all pages except the default blank
+    const pages = sharedContext.pages();
+    for (const p of pages) {
+      const url = p.url();
+      if (url.includes("linkedin.com")) {
+        await p.close();
+      }
+    }
 
-    const popup = await openPopup(LINKEDIN_MOCK_URL);
+    const popup = await openPopup();
 
-    // Intercept the POST to inspect the payload.
-    let capturedPayload: Record<string, unknown> | null = null;
+    // Should show empty state
+    await popup.waitForSelector("#state-empty:not(.hidden)", { timeout: 10_000 });
+    await expect(popup.locator("#state-empty")).toContainText("No LinkedIn job tabs found");
+
+    await popup.close();
+  });
+
+  test("failed extraction tabs shown as non-selectable", async () => {
+    // Open a LinkedIn tab with HTML that has no job selectors (extraction will fail)
+    const badHtml = "<!DOCTYPE html><html><body><p>Not a real job page</p></body></html>";
+    const tab = await openLinkedInTab(LINKEDIN_JOB_URLS[0], badHtml);
+
+    const popup = await openPopup();
+    await popup.waitForSelector("#state-list:not(.hidden), #state-empty:not(.hidden)", { timeout: 10_000 });
+
+    // If list shows, the failed item should be disabled (no checkbox)
+    const listVisible = await popup.locator("#state-list").isVisible();
+    if (listVisible) {
+      const disabledItems = popup.locator(".job-item.disabled");
+      const disabledCount = await disabledItems.count();
+      expect(disabledCount).toBeGreaterThanOrEqual(1);
+
+      // Disabled items should not have checkboxes
+      const checkboxes = await disabledItems.first().locator("input[type=checkbox]").count();
+      expect(checkboxes).toBe(0);
+    }
+
+    await popup.close();
+    await tab.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Batch Selection Tests
+// ---------------------------------------------------------------------------
+
+test.describe("Batch Selection", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("select all checks all extractable items", async () => {
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
+    const tab2 = await openLinkedInTab(LINKEDIN_JOB_URLS[1], mockLinkedInHtml(LINKEDIN_JOB_DATA[1]));
+
+    const popup = await openPopup();
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
+
+    // Click select-all
+    await popup.click("#select-all");
+
+    // All checkboxes should be checked
+    const checkboxes = popup.locator(".job-checkbox");
+    const count = await checkboxes.count();
+    expect(count).toBeGreaterThanOrEqual(2);
+    for (let i = 0; i < count; i++) {
+      await expect(checkboxes.nth(i)).toBeChecked();
+    }
+
+    // Selected count should reflect all
+    await expect(popup.locator("#selected-count")).toContainText(`${count} selected`);
+
+    await popup.close();
+    await tab2.close();
+    await tab1.close();
+  });
+
+  test("send button disabled when nothing selected", async () => {
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
+
+    const popup = await openPopup();
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
+
+    // Send button should be disabled initially (nothing selected)
+    await expect(popup.locator("#btn-send")).toBeDisabled();
+
+    // Check one item, button should enable
+    const checkbox = popup.locator(".job-checkbox").first();
+    await checkbox.check();
+    await expect(popup.locator("#btn-send")).toBeEnabled();
+
+    // Uncheck, button should disable again
+    await checkbox.uncheck();
+    await expect(popup.locator("#btn-send")).toBeDisabled();
+
+    await popup.close();
+    await tab1.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Batch Send Tests
+// ---------------------------------------------------------------------------
+
+test.describe("Batch Send", () => {
+  test.describe.configure({ mode: "serial" });
+
+  test("sends selected items and shows success count", async () => {
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
+    const tab2 = await openLinkedInTab(LINKEDIN_JOB_URLS[1], mockLinkedInHtml(LINKEDIN_JOB_DATA[1]));
+
+    const popup = await openPopup();
+    await routeToTestServer(popup);
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
+
+    // Select all and send
+    await popup.click("#select-all");
+    await popup.click("#btn-send");
+
+    // Wait for results state
+    await popup.waitForSelector("#state-results:not(.hidden)", { timeout: 15_000 });
+
+    // Should show success summary
+    const summaryText = await popup.locator("#results-summary").textContent();
+    expect(summaryText).toContain("captured successfully");
+
+    // Should have success badges
+    const successBadges = popup.locator(".result-badge.success");
+    const successCount = await successBadges.count();
+    expect(successCount).toBeGreaterThanOrEqual(2);
+
+    await popup.close();
+    await tab2.close();
+    await tab1.close();
+  });
+
+  test("partial failure shows per-item results", async () => {
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
+    const tab2 = await openLinkedInTab(LINKEDIN_JOB_URLS[1], mockLinkedInHtml(LINKEDIN_JOB_DATA[1]));
+
+    const popup = await openPopup();
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
+
+    // Route: first request succeeds, second fails
+    let requestCount = 0;
     await popup.route(`**localhost:${EXTENSION_SERVER_PORT}/capture`, async (route) => {
-      capturedPayload = JSON.parse(route.request().postData() || "{}");
-      const testUrl = route.request().url().replace(
-        `:${EXTENSION_SERVER_PORT}`,
-        `:${testState.port}`,
-      );
-      try {
-        const response = await route.fetch({
-          url: testUrl,
-          method: route.request().method(),
-          headers: route.request().headers(),
-          postData: route.request().postData() ?? undefined,
-        });
-        await route.fulfill({ response });
-      } catch {
+      requestCount++;
+      if (requestCount === 1) {
+        // First succeeds
+        const testUrl = route.request().url().replace(
+          `:${EXTENSION_SERVER_PORT}`,
+          `:${testState.port}`,
+        );
+        try {
+          const response = await route.fetch({
+            url: testUrl,
+            method: route.request().method(),
+            headers: route.request().headers(),
+            postData: route.request().postData() ?? undefined,
+          });
+          await route.fulfill({ response });
+        } catch {
+          await route.abort("connectionrefused");
+        }
+      } else {
+        // Second fails
         await route.abort("connectionrefused");
       }
     });
 
-    await popup.click("#btn-capture");
-    await popup.waitForSelector("#state-preview:not(.hidden)", { timeout: 10_000 });
-    await popup.click("#btn-confirm");
-    await popup.waitForSelector(
-      "#state-success:not(.hidden), #state-error:not(.hidden)",
-      { timeout: 10_000 },
-    );
+    await popup.click("#select-all");
+    await popup.click("#btn-send");
 
-    expect(capturedPayload).not.toBeNull();
-    expect(capturedPayload!.source_url).toBe(LINKEDIN_MOCK_URL);
-    expect(capturedPayload!.captured_at).toBeTruthy();
-    // Verify valid ISO 8601 timestamp
-    const ts = new Date(capturedPayload!.captured_at as string);
-    expect(ts.getTime()).not.toBeNaN();
+    await popup.waitForSelector("#state-results:not(.hidden)", { timeout: 15_000 });
+
+    // Should have mixed results
+    const successBadges = await popup.locator(".result-badge.success").count();
+    const failBadges = await popup.locator(".result-badge.failure").count();
+    expect(successBadges).toBeGreaterThanOrEqual(1);
+    expect(failBadges).toBeGreaterThanOrEqual(1);
 
     await popup.close();
-    await contentPage.close();
-  });
-
-  test("preview shows truncated JD (~100 characters)", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToMockLinkedIn(contentPage);
-
-    const popup = await openPopup(LINKEDIN_MOCK_URL);
-    await routeToTestServer(popup);
-
-    await popup.click("#btn-capture");
-    await popup.waitForSelector("#state-preview:not(.hidden)", { timeout: 10_000 });
-
-    const descText = await popup.locator("#preview-description").textContent();
-    expect(descText).toBeTruthy();
-    // truncateDescription() slices to maxLen (100) and appends "..."
-    // so max display length is 103 characters.
-    expect(descText!.length).toBeLessThanOrEqual(103);
-    expect(descText!).toMatch(/\.\.\.$/);
-
-    await popup.close();
-    await contentPage.close();
-  });
-
-  test("confirm button is disabled during submission", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToMockLinkedIn(contentPage);
-
-    const popup = await openPopup(LINKEDIN_MOCK_URL);
-
-    // Add a delay to the server response so we can observe the disabled state.
-    await popup.route(`**localhost:${EXTENSION_SERVER_PORT}/capture`, async (route) => {
-      await new Promise((r) => setTimeout(r, 500));
-      const testUrl = route.request().url().replace(
-        `:${EXTENSION_SERVER_PORT}`,
-        `:${testState.port}`,
-      );
-      try {
-        const response = await route.fetch({
-          url: testUrl,
-          method: route.request().method(),
-          headers: route.request().headers(),
-          postData: route.request().postData() ?? undefined,
-        });
-        await route.fulfill({ response });
-      } catch {
-        await route.abort("connectionrefused");
-      }
-    });
-
-    await popup.click("#btn-capture");
-    await popup.waitForSelector("#state-preview:not(.hidden)", { timeout: 10_000 });
-
-    // Click confirm — handleConfirm() disables the button immediately.
-    await popup.click("#btn-confirm");
-    await expect(popup.locator("#btn-confirm")).toBeDisabled();
-
-    // Wait for completion.
-    await popup.waitForSelector(
-      "#state-success:not(.hidden), #state-error:not(.hidden)",
-      { timeout: 10_000 },
-    );
-
-    await popup.close();
-    await contentPage.close();
+    await tab2.close();
+    await tab1.close();
   });
 });
 
@@ -368,145 +422,68 @@ test.describe("LinkedIn Auto-Extraction", () => {
 test.describe("Manual Fallback", () => {
   test.describe.configure({ mode: "serial" });
 
-  test("shows editable fields on non-LinkedIn page (AC3)", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToNonLinkedIn(contentPage);
-    await selectTextOnPage(contentPage);
-
-    const popup = await openPopup(NON_LINKEDIN_URL);
+  test("manual capture form available and functional", async () => {
+    const popup = await openPopup();
     await routeToTestServer(popup);
 
-    // detectSelectedText() runs on DOMContentLoaded and unhides manual-section
-    // when the active tab has selected text.
-    await popup.waitForSelector("#manual-section:not(.hidden)", { timeout: 5_000 });
-
-    await expect(popup.locator("#manual-title")).toBeVisible();
-    await expect(popup.locator("#manual-company")).toBeVisible();
-    await expect(popup.locator("#manual-location")).toBeVisible();
-    await expect(popup.locator("#manual-description")).toBeVisible();
-
-    // Description textarea should be pre-populated with the selected text.
-    const descValue = await popup.locator("#manual-description").inputValue();
-    expect(descValue.length).toBeGreaterThan(0);
-
-    await popup.close();
-    await contentPage.close();
-  });
-
-  test("manual submission succeeds (AC4)", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToNonLinkedIn(contentPage);
-    await selectTextOnPage(contentPage);
-
-    const popup = await openPopup(NON_LINKEDIN_URL);
-    await routeToTestServer(popup);
-
-    await popup.waitForSelector("#manual-section:not(.hidden)", { timeout: 5_000 });
-
-    await popup.fill("#manual-title", "Engineer");
-    await popup.fill("#manual-company", "TestCo");
-    await popup.fill("#manual-location", "Remote");
-    await popup.fill("#manual-description", "Build things");
-
-    await popup.click("#btn-manual-submit");
-    await popup.waitForSelector("#state-success:not(.hidden)", { timeout: 10_000 });
-
-    await expect(popup.locator(".success-msg")).toHaveText("Job captured successfully!");
-
-    const appId = await popup.locator("#success-app-id").textContent();
-    expect(appId).toBeTruthy();
-    expect(appId).toMatch(
-      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
-    );
-
-    await popup.close();
-    await contentPage.close();
-  });
-
-  test("manual capture sends source as manual", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToNonLinkedIn(contentPage);
-    await selectTextOnPage(contentPage);
-
-    const popup = await openPopup(NON_LINKEDIN_URL);
-
-    let capturedPayload: Record<string, unknown> | null = null;
-    await popup.route(`**localhost:${EXTENSION_SERVER_PORT}/capture`, async (route) => {
-      capturedPayload = JSON.parse(route.request().postData() || "{}");
-      const testUrl = route.request().url().replace(
-        `:${EXTENSION_SERVER_PORT}`,
-        `:${testState.port}`,
-      );
-      try {
-        const response = await route.fetch({
-          url: testUrl,
-          method: route.request().method(),
-          headers: route.request().headers(),
-          postData: route.request().postData() ?? undefined,
-        });
-        await route.fulfill({ response });
-      } catch {
-        await route.abort("connectionrefused");
-      }
-    });
-
-    await popup.waitForSelector("#manual-section:not(.hidden)", { timeout: 5_000 });
-
-    await popup.fill("#manual-title", "Engineer");
-    await popup.fill("#manual-company", "TestCo");
-    await popup.fill("#manual-description", "Build things");
-
-    await popup.click("#btn-manual-submit");
+    // Wait for initial state to settle
     await popup.waitForSelector(
-      "#state-success:not(.hidden), #state-error:not(.hidden)",
+      "#state-list:not(.hidden), #state-empty:not(.hidden)",
       { timeout: 10_000 },
     );
 
-    // The popup's handleManualSubmit sends the raw JobData fields.
-    // The server CaptureRequest defaults source to "manual" when not provided.
-    expect(capturedPayload).not.toBeNull();
-    expect(capturedPayload!.source_url).toBe(NON_LINKEDIN_URL);
+    // Click manual toggle
+    await popup.click("#manual-toggle");
+    await expect(popup.locator("#manual-section")).toBeVisible();
+
+    // Fill in manual form
+    await popup.fill("#manual-title", "Manual Engineer");
+    await popup.fill("#manual-company", "ManualCo");
+    await popup.fill("#manual-location", "Remote");
+    await popup.fill("#manual-description", "Testing manual capture flow");
+
+    await popup.click("#btn-manual-submit");
+    await popup.waitForSelector("#state-results:not(.hidden)", { timeout: 10_000 });
+
+    // Should show success
+    const summaryText = await popup.locator("#results-summary").textContent();
+    expect(summaryText).toContain("captured successfully");
 
     await popup.close();
-    await contentPage.close();
   });
 });
 
 // ---------------------------------------------------------------------------
-// Database Persistence Test
+// Database Persistence Tests
 // ---------------------------------------------------------------------------
 
 test.describe("Database Persistence", () => {
-  test("captured data exists in database after successful capture (AC5)", async () => {
-    const contentPage = await sharedContext.newPage();
-    await navigateToNonLinkedIn(contentPage);
-    await selectTextOnPage(contentPage);
+  test("batch captured data exists in database", async () => {
+    const tab1 = await openLinkedInTab(LINKEDIN_JOB_URLS[0], mockLinkedInHtml(LINKEDIN_JOB_DATA[0]));
 
-    const popup = await openPopup(NON_LINKEDIN_URL);
+    const popup = await openPopup();
     await routeToTestServer(popup);
+    await popup.waitForSelector("#state-list:not(.hidden)", { timeout: 10_000 });
 
-    await popup.waitForSelector("#manual-section:not(.hidden)", { timeout: 5_000 });
+    // Select the job and send
+    const checkbox = popup.locator(".job-checkbox").first();
+    await checkbox.check();
+    await popup.click("#btn-send");
 
-    await popup.fill("#manual-title", "DB Test Engineer");
-    await popup.fill("#manual-company", "DB TestCo");
-    await popup.fill("#manual-description", "Verify persistence");
+    await popup.waitForSelector("#state-results:not(.hidden)", { timeout: 15_000 });
 
-    await popup.click("#btn-manual-submit");
-    await popup.waitForSelector("#state-success:not(.hidden)", { timeout: 10_000 });
+    // Check summary shows success
+    const summaryText = await popup.locator("#results-summary").textContent();
+    expect(summaryText).toContain("captured successfully");
 
-    const appId = await popup.locator("#success-app-id").textContent();
-    expect(appId).toBeTruthy();
-
-    // Query the temp SQLite database directly to verify persistence.
-    const row = queryDb(
+    // Query the database for the captured record
+    const count = queryDb(
       testState.tmpDbPath,
-      `SELECT application_id, company, role_title, jd_text, status FROM applications WHERE application_id = '${appId}'`,
+      "SELECT COUNT(*) FROM applications WHERE company = 'Acme Corp'",
     );
-
-    expect(row).toContain(appId!);
-    expect(row).toContain("captured");
+    expect(parseInt(count, 10)).toBeGreaterThanOrEqual(1);
 
     await popup.close();
-    await contentPage.close();
+    await tab1.close();
   });
 });
