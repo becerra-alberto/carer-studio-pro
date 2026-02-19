@@ -1,5 +1,7 @@
 """Tests for the deterministic text segmenter."""
 
+from pathlib import Path
+
 from pipeline.segmenter import Segment, SegmentType, segment_text
 
 
@@ -237,3 +239,144 @@ def test_segment_real_resume():
     # Document order
     for i in range(len(segs) - 1):
         assert segs[i].start_offset < segs[i + 1].start_offset
+
+
+# ---------------------------------------------------------------------------
+# Spec-required tests (Story 5.2 Test Definition)
+# ---------------------------------------------------------------------------
+
+def test_segmenter_identifies_header():
+    """Input text starting with 'WORK EXPERIENCE\\n', assert first segment type is header."""
+    text = "WORK EXPERIENCE\n"
+    segs = segment_text(text)
+    assert len(segs) >= 1
+    assert segs[0].segment_type == SegmentType.HEADER
+
+
+def test_segmenter_identifies_bullets():
+    """Input with two bullet lines, assert two bullet segments."""
+    text = "- Led migration to cloud\n- Reduced latency by 30%"
+    segs = segment_text(text)
+    assert len(segs) == 2
+    for seg in segs:
+        assert seg.segment_type == SegmentType.BULLET
+
+
+def test_segmenter_identifies_paragraph():
+    """Input with a multi-sentence block, assert paragraph type."""
+    text = (
+        "Experienced software engineer with a decade of expertise in building "
+        "scalable distributed systems. Led cross-functional teams to deliver "
+        "mission-critical products on time and under budget."
+    )
+    segs = segment_text(text)
+    assert len(segs) == 1
+    assert segs[0].segment_type == SegmentType.PARAGRAPH
+
+
+def test_segmenter_identifies_contact_block():
+    """Input with pipe-separated contact info, assert contact_block type."""
+    text = "John Doe | john@example.com | (555) 123-4567\nlinkedin.com/in/johndoe | https://johndoe.dev"
+    segs = segment_text(text)
+    assert len(segs) == 1
+    assert segs[0].segment_type == SegmentType.CONTACT_BLOCK
+
+
+def test_segment_offset_accuracy():
+    """For each segment, text_clean[start_offset:end_offset] exactly matches segment text."""
+    text_clean = (
+        "WORK EXPERIENCE\n\n"
+        "- Led migration to cloud infrastructure\n"
+        "- Reduced latency by 30%\n\n"
+        "Managed a team of 12 engineers across three time zones.\n"
+        "Delivered all milestones on schedule."
+    )
+    segs = segment_text(text_clean)
+    assert len(segs) >= 1
+    for seg in segs:
+        reconstructed = text_clean[seg.start_offset:seg.end_offset]
+        assert reconstructed == seg.text, (
+            f"Offset mismatch: text_clean[{seg.start_offset}:{seg.end_offset}] = "
+            f"{reconstructed!r} != seg.text = {seg.text!r}"
+        )
+
+
+def test_segment_offsets_are_contiguous():
+    """No gaps or overlaps between consecutive segments (offsets cover the full input)."""
+    text_clean = (
+        "EXPERIENCE\n\n"
+        "- Led team of 5 engineers\n"
+        "- Shipped product on time\n\n"
+        "Regular paragraph text here.\n"
+        "Continues on this line."
+    )
+    segs = segment_text(text_clean)
+    assert len(segs) >= 2
+    for i in range(len(segs) - 1):
+        # No overlap
+        assert segs[i].end_offset <= segs[i + 1].start_offset, (
+            f"Overlap at seg[{i}]: end={segs[i].end_offset} > start={segs[i + 1].start_offset}"
+        )
+        # Gap between segments should only be blank lines / whitespace
+        gap = text_clean[segs[i].end_offset:segs[i + 1].start_offset]
+        assert gap.strip() == "", (
+            f"Non-whitespace gap between seg[{i}] and seg[{i + 1}]: {gap!r}"
+        )
+
+
+def test_segment_offsets_within_bounds():
+    """All start_offset >= 0 and end_offset <= len(text_clean)."""
+    text_clean = "SKILLS\n\n- Python\n- JavaScript\n\nSome paragraph."
+    segs = segment_text(text_clean)
+    for seg in segs:
+        assert seg.start_offset >= 0, f"start_offset {seg.start_offset} < 0"
+        assert seg.end_offset <= len(text_clean), (
+            f"end_offset {seg.end_offset} > len(text_clean) {len(text_clean)}"
+        )
+
+
+def test_segmenter_empty_input():
+    """Pass empty string, assert returns empty list."""
+    assert segment_text("") == []
+
+
+def test_segmenter_whitespace_only():
+    """Pass whitespace-only string, assert returns empty list."""
+    assert segment_text("   \n\n  ") == []
+
+
+def test_segmenter_single_line():
+    """Pass a single line, assert one paragraph or bullet segment."""
+    text = "Built CI/CD pipeline for 50-person team"
+    segs = segment_text(text)
+    assert len(segs) == 1
+    assert segs[0].segment_type in (SegmentType.PARAGRAPH, SegmentType.BULLET)
+    assert segs[0].text == text
+
+
+def test_segmenter_on_fixture_pdf_text():
+    """Extract text from sample_resume.pdf, segment it, assert valid types and offsets."""
+    fixture_path = Path(__file__).parent.parent / "fixtures" / "sample_resume.pdf"
+    if not fixture_path.exists():
+        import pytest
+        pytest.skip("sample_resume.pdf fixture not found")
+
+    from pipeline.extractors.pdf import extract_pdf
+    from pipeline.ingest import normalize_text
+
+    text_raw, _meta = extract_pdf(fixture_path)
+    assert text_raw, "PDF extraction returned empty text"
+
+    text_clean = normalize_text(text_raw)
+    segs = segment_text(text_clean)
+
+    # PDF extraction may merge content into fewer segments depending on
+    # how pdfplumber renders the text; at minimum we expect one segment.
+    assert len(segs) >= 1, f"Expected at least 1 segment, got {len(segs)}"
+
+    valid_types = {st.value for st in SegmentType}
+    for seg in segs:
+        assert seg.segment_type.value in valid_types
+        assert seg.start_offset >= 0
+        assert seg.end_offset <= len(text_clean)
+        assert text_clean[seg.start_offset:seg.end_offset] == seg.text
