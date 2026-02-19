@@ -70,7 +70,7 @@ def start_server(argv: list[str] | None = None) -> None:
     # Delegate to uvicorn when the server module exists
     try:
         import uvicorn
-        uvicorn.run("server.app:app", host="127.0.0.1", port=port, log_level="debug" if args.debug else "info")
+        uvicorn.run("server.main:app", host="127.0.0.1", port=port, log_level="debug" if args.debug else "info")
     except ImportError:
         logging.error("uvicorn is not installed")
         sys.exit(1)

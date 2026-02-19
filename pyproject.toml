@@ -32,7 +32,7 @@ review-atoms = "pipeline.cli:review_atoms"
 start-server = "pipeline.cli:start_server"
 
 [tool.setuptools.packages.find]
-include = ["pipeline*"]
+include = ["pipeline*", "server*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
