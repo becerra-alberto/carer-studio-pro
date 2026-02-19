@@ -1,0 +1,14 @@
+{
+  "name": "job-app-asset-pipeline-extension",
+  "version": "0.1.0",
+  "description": "Chrome extension for capturing job descriptions from LinkedIn.",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "clean": "rm -rf dist"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0"
+  }
+}

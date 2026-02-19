@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Job App Asset Pipeline",
+  "version": "0.1.0",
+  "description": "Capture job descriptions from LinkedIn and send them to the local asset pipeline.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Capture Job Description"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.linkedin.com/jobs/*",
+        "https://linkedin.com/jobs/*"
+      ],
+      "js": ["dist/content.js"]
+    }
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  }
+}
