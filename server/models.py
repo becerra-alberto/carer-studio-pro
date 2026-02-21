@@ -2,19 +2,21 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 from pydantic import BaseModel, Field
 
 
 class CaptureRequest(BaseModel):
     """Incoming JD capture payload from the Chrome extension."""
 
-    company_name: str = Field(..., min_length=1)
-    role_title: str = Field(..., min_length=1)
-    jd_text: str = Field(..., min_length=1)
+    job_title: str = Field(..., min_length=1)
+    company: str = Field(..., min_length=1)
+    description: str = Field(..., min_length=1)
     source_url: str = Field(..., min_length=1)
-    source: str = Field(default="manual")
     location: str = Field(default="")
     notes: str = Field(default="")
+    captured_at: Optional[str] = Field(default=None)
 
 
 class CaptureResponse(BaseModel):

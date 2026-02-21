@@ -1,0 +1,36 @@
+
+# AI Dev Toolkit
+# AI Dev Toolkit additions
+.ralph/logs/
+.ralph/.call_count
+.ralph/.circuit_breaker_*
+.ralph/.last_reset
+.ralph/.ralph_session*
+.ralph/.exit_signals
+.ralph/status.json
+.ralph/progress.json
+.changelog-notion-page-id
+.ai-dev-toolkit/
+
+# Test credentials
+.test-credentials.json
+
+# Build artifacts
+extension/dist/
+extension/node_modules/
+node_modules/
+
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.coverage
+
+# OS
+.DS_Store
+
+# Logs
+logs/
+
+# Test results
+test-results/

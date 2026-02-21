@@ -18,11 +18,10 @@ const BASE_URL = `http://localhost:${TEST_PORT}`;
 /** A minimal valid capture payload. */
 function validPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
-    company_name: "Acme Corp",
-    role_title: "Software Engineer",
-    jd_text: "We are looking for a skilled engineer to join our team.",
+    company: "Acme Corp",
+    job_title: "Software Engineer",
+    description: "We are looking for a skilled engineer to join our team.",
     source_url: "https://example.com/jobs/123",
-    source: "manual",
     ...overrides,
   };
 }
@@ -35,9 +34,9 @@ const UUID_V4_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9
 // ---------------------------------------------------------------------------
 
 test.describe("POST /capture — validation errors", () => {
-  test("test_validation_error_missing_jd_text", async ({ request }) => {
+  test("test_validation_error_missing_description", async ({ request }) => {
     const payload = validPayload();
-    delete payload.jd_text;
+    delete payload.description;
 
     const res = await request.post(`${BASE_URL}/capture`, { data: payload });
     expect(res.status()).toBe(422);
@@ -45,12 +44,12 @@ test.describe("POST /capture — validation errors", () => {
     const body = await res.json();
     expect(body.detail).toBeDefined();
     const details = JSON.stringify(body.detail);
-    expect(details).toContain("jd_text");
+    expect(details).toContain("description");
   });
 
   test("test_validation_error_missing_company", async ({ request }) => {
     const payload = validPayload();
-    delete payload.company_name;
+    delete payload.company;
 
     const res = await request.post(`${BASE_URL}/capture`, { data: payload });
     expect(res.status()).toBe(422);
@@ -58,7 +57,7 @@ test.describe("POST /capture — validation errors", () => {
     const body = await res.json();
     expect(body.detail).toBeDefined();
     const details = JSON.stringify(body.detail);
-    expect(details).toContain("company_name");
+    expect(details).toContain("company");
   });
 
   test("test_invalid_json_body_returns_422", async ({ request }) => {
@@ -130,9 +129,9 @@ test.describe("GET /status", () => {
 test.describe("Duplicate capture", () => {
   test("test_duplicate_capture_creates_two_records", async ({ request }) => {
     const payload = validPayload({
-      company_name: "DupeCo",
-      role_title: "Duplicate Role",
-      jd_text: "Identical job description for duplicate test.",
+      company: "DupeCo",
+      job_title: "Duplicate Role",
+      description: "Identical job description for duplicate test.",
       source_url: "https://example.com/jobs/dupe",
     });
 
@@ -152,9 +151,9 @@ test.describe("Duplicate capture", () => {
 
   test("test_duplicate_capture_both_status_captured", async ({ request }) => {
     const payload = validPayload({
-      company_name: "DupeCo2",
-      role_title: "Duplicate Role 2",
-      jd_text: "Another identical JD for status check.",
+      company: "DupeCo2",
+      job_title: "Duplicate Role 2",
+      description: "Another identical JD for status check.",
       source_url: "https://example.com/jobs/dupe2",
     });
 
@@ -221,7 +220,7 @@ test.describe("Extension popup error display", () => {
     // displaying validation errors. Full extension UI interaction requires
     // a loaded extension popup which is covered by the capture flow tests;
     // here we verify the server-side error shape.
-    const payload = validPayload({ jd_text: "" }); // empty string fails min_length=1
+    const payload = validPayload({ description: "" }); // empty string fails min_length=1
 
     const res = await request.post(`${BASE_URL}/capture`, { data: payload });
     expect(res.status()).toBe(422);

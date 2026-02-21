@@ -49,9 +49,13 @@ export default async function globalSetup(): Promise<void> {
   fs.writeFileSync(tmpDbPath, "");
 
   // 2. Spawn the FastAPI server as a child process.
+  // Use venv python if available, fallback to system python3.
+  const venvPython = path.resolve(__dirname, "../../.venv/bin/python3");
+  const pythonBin = fs.existsSync(venvPython) ? venvPython : "python3";
+
   const serverProcess: ChildProcess = spawn(
-    "python",
-    ["-m", "uvicorn", "server.app:app", "--host", "127.0.0.1", "--port", String(TEST_PORT)],
+    pythonBin,
+    ["-m", "uvicorn", "server.main:app", "--host", "127.0.0.1", "--port", String(TEST_PORT)],
     {
       env: {
         ...process.env,

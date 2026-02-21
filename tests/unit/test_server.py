@@ -59,9 +59,9 @@ def client(tmp_db):
 
 def _valid_payload() -> dict:
     return {
-        "company_name": "Acme Corp",
-        "role_title": "Senior Engineer",
-        "jd_text": "Build amazing things with Python and FastAPI.",
+        "company": "Acme Corp",
+        "job_title": "Senior Engineer",
+        "description": "Build amazing things with Python and FastAPI.",
         "source_url": "https://example.com/jobs/123",
     }
 
@@ -72,13 +72,12 @@ class TestCaptureRequestValidation:
     def test_valid(self):
         from server.models import CaptureRequest
         req = CaptureRequest(**_valid_payload())
-        assert req.company_name == "Acme Corp"
-        assert req.source == "manual"  # default
+        assert req.company == "Acme Corp"
 
-    def test_missing_jd_text(self):
+    def test_missing_description(self):
         from server.models import CaptureRequest
         data = _valid_payload()
-        del data["jd_text"]
+        del data["description"]
         with pytest.raises(ValidationError):
             CaptureRequest(**data)
 
@@ -189,7 +188,7 @@ class TestPostCapture:
 
     def test_invalid_payload_missing_field(self, client):
         data = _valid_payload()
-        del data["company_name"]
+        del data["company"]
         resp = client.post("/capture", json=data)
         assert resp.status_code == 422
 

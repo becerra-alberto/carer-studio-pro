@@ -122,7 +122,8 @@ async def capture(payload: CaptureRequest) -> CaptureResponse:
     """Accept a JD payload and store it in the applications table."""
     logger = logging.getLogger("server.capture")
     application_id = str(uuid.uuid4())
-    captured_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    captured_at = payload.captured_at or datetime.datetime.now(datetime.timezone.utc).isoformat()
+    source = "linkedin" if "linkedin.com" in payload.source_url else "manual"
 
     conn = _get_db_connection()
     try:
@@ -134,18 +135,18 @@ async def capture(payload: CaptureRequest) -> CaptureResponse:
             """,
             (
                 application_id,
-                payload.source,
+                source,
                 payload.source_url,
                 captured_at,
-                payload.company_name,
-                payload.role_title,
+                payload.company,
+                payload.job_title,
                 payload.location,
-                payload.jd_text,
+                payload.description,
                 payload.notes,
             ),
         )
         conn.commit()
-        logger.info("Captured application %s for %s at %s", application_id, payload.role_title, payload.company_name)
+        logger.info("Captured application %s for %s at %s", application_id, payload.job_title, payload.company)
     except Exception:
         conn.rollback()
         logger.exception("Failed to insert application")

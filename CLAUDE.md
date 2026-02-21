@@ -108,6 +108,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 ## Chrome Extension Conventions
 
 - TypeScript, Manifest V3.
+- **Side Panel extension** (not a popup). Uses `chrome.sidePanel` API. The extension icon opens the side panel via `chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })`. UX should be designed for a persistent, taller panel alongside the main browser content — not a transient popup.
 - All LinkedIn DOM selectors in single file: `/extension/src/selectors.ts`. Never hardcoded elsewhere.
 - Server port configurable in extension config. Default: 8099. Never hardcoded in fetch calls.
 - Every error state has a specific human-readable message. No silent or generic failures.
