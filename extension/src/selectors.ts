@@ -6,6 +6,10 @@
  * only this file.
  *
  * Validated against live LinkedIn DOM: 2026-02-21
+ *
+ * NOTE: These BEM selectors only apply to the two-panel search layout
+ * (/jobs/search/?currentJobId=XXX). The direct job URL layout (/jobs/view/XXX/)
+ * uses obfuscated CSS classes — see content.ts fallback extractors for that path.
  */
 
 // ---------------------------------------------------------------------------

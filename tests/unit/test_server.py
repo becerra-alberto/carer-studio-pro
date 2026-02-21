@@ -91,11 +91,12 @@ class TestCaptureRequestValidation:
         assert req.company == "Acme Corp"
 
     def test_missing_description(self):
+        # description is optional — omitting it should default to None
         from server.models import CaptureRequest
         data = _valid_payload()
         del data["description"]
-        with pytest.raises(ValidationError):
-            CaptureRequest(**data)
+        req = CaptureRequest(**data)
+        assert req.description is None
 
     def test_missing_multiple_fields(self):
         from server.models import CaptureRequest

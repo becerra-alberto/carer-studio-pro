@@ -55,7 +55,18 @@ const fakeLocation = "https://www.linkedin.com/jobs/view/1234567890";
     // Job insight buttons are not modeled in the mock DOM; return empty list
     return [];
   },
+  // Fallback extractor mocks — title-based and body-text-based paths
+  title: "",
+  body: { innerText: "" },
+  createTreeWalker(_root: unknown, _whatToShow: number): { nextNode(): null } {
+    // Fallback description walker: no elements — extractDescriptionFromPage returns null
+    return { nextNode() { return null; } };
+  },
 };
+
+// NodeFilter constant required by createTreeWalker calls in content.ts
+(globalThis as any).NodeFilter = { SHOW_ELEMENT: 1 };
+
 (globalThis as any).window = {
   location: { href: fakeLocation },
 };
@@ -317,6 +328,8 @@ assert(
 );
 
 // Test: correct message triggers extraction
+// The handler is async (calls extractWithRetry().then(sendResponse)), so we
+// must await a microtask tick before checking the response.
 let responseReceived: any = null;
 setMockDOM({
   [JOB_TITLE]: "Test Job",
@@ -325,11 +338,13 @@ setMockDOM({
   [JD_BODY]: "Test description.",
 });
 
-registeredListener!(
-  { action: "extract-job" },
-  {},
-  (response: any) => { responseReceived = response; },
-);
+await new Promise<void>((resolve) => {
+  registeredListener!(
+    { action: "extract-job" },
+    {},
+    (response: any) => { responseReceived = response; resolve(); },
+  );
+});
 
 assert(
   responseReceived !== null && responseReceived.data.job_title === "Test Job",

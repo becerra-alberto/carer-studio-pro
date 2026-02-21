@@ -12,7 +12,7 @@ class CaptureRequest(BaseModel):
 
     job_title: str = Field(..., min_length=1)
     company: str = Field(..., min_length=1)
-    description: str = Field(..., min_length=1)
+    description: Optional[str] = Field(default=None)
     source_url: str = Field(..., min_length=1)
     location: str = Field(default="")
     notes: str = Field(default="")

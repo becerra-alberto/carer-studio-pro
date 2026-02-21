@@ -34,7 +34,7 @@ class ServerConfig:
     """Server-specific settings backed by environment variables."""
 
     port: int = field(default_factory=lambda: _env_int("CARER_SERVER_PORT", 8099))
-    db_path: str = field(default_factory=lambda: _env("CARER_DB_PATH", "~/Documents/JobApps/pipeline.db"))
+    db_path: str = field(default_factory=lambda: _env("CARER_DB_PATH", str(Path(__file__).resolve().parent.parent / "data" / "pipeline.db")))
     log_path: str = field(default_factory=lambda: _env("CARER_LOG_PATH", "logs/server.log"))
     debug: bool = field(default_factory=lambda: _env_bool("CARER_DEBUG", False))
 

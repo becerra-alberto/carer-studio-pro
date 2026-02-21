@@ -6,6 +6,10 @@
  * a structured JobData object extracted from the current page DOM.
  *
  * All DOM selectors are imported from selectors.ts — never hardcoded here.
+ *
+ * Two LinkedIn layouts are supported:
+ *  1. Two-panel search layout (/jobs/search/?currentJobId=XXX) — uses BEM selectors
+ *  2. Direct job URL layout (/jobs/view/XXX/) — uses document.title + body text fallbacks
  */
 
 import {
@@ -38,6 +42,10 @@ export interface ExtractionResponse {
   error?: string;
 }
 
+// ---------------------------------------------------------------------------
+// Text normalization
+// ---------------------------------------------------------------------------
+
 /**
  * Normalize inline text: trim and collapse all whitespace to single spaces.
  * Used for job title, company name, and location.
@@ -57,6 +65,10 @@ export function normalizeDescriptionText(raw: string): string {
     .replace(/^\s+|\s+$/g, "")        // trim leading/trailing whitespace
     .replace(/^ +| +$/gm, "");        // trim leading/trailing spaces per line
 }
+
+// ---------------------------------------------------------------------------
+// Primary DOM extraction (two-panel search layout)
+// ---------------------------------------------------------------------------
 
 /**
  * Extract a text field from the DOM using the given selector.
@@ -99,6 +111,10 @@ function extractLinkedInJobId(): string | null {
 /**
  * Extract job insight metadata from top card buttons.
  * LinkedIn renders work arrangement, employment type, and seniority as buttons.
+ *
+ * On the two-panel layout, scope to the insight container to avoid sidebar noise.
+ * On the direct URL layout, the container is absent — scan all buttons (they are
+ * short known strings so false positives are negligible).
  */
 function extractJobInsights(): {
   work_arrangement: WorkArrangement | null;
@@ -109,12 +125,10 @@ function extractJobInsights(): {
   let employment_type: EmploymentType | null = null;
   let seniority_level: SeniorityLevel | null = null;
 
-  // Scope button scanning to job insight container to avoid picking up
-  // sidebar filter buttons. Falls back to all buttons if container not found.
   const insightContainer = document.querySelector(JOB_INSIGHT_CONTAINER);
   const buttons = insightContainer
     ? insightContainer.querySelectorAll("button")
-    : document.querySelectorAll(".job-details-jobs-unified-top-card button");
+    : document.querySelectorAll("button");  // direct URL layout: scan all buttons
 
   for (const button of buttons) {
     const text = button.textContent?.trim() ?? "";
@@ -150,8 +164,68 @@ function cleanSourceUrl(): string {
   return cleaned.toString();
 }
 
+// ---------------------------------------------------------------------------
+// Fallback extraction (direct job URL layout)
+// ---------------------------------------------------------------------------
+
+/**
+ * Parse title and company from document.title.
+ * LinkedIn title format: "Job Title | Company | LinkedIn"
+ */
+function extractFromDocumentTitle(): { job_title: string | null; company: string | null } {
+  const parts = document.title.split(" | ");
+  if (parts.length >= 3 && parts[parts.length - 1].trim() === "LinkedIn") {
+    return {
+      job_title: normalizeInlineText(parts[0]),
+      company: normalizeInlineText(parts[1]),
+    };
+  }
+  return { job_title: null, company: null };
+}
+
+/**
+ * Extract location from body text by finding the line matching the pattern
+ * "{Location} · Reposted|Posted N ..." which LinkedIn uses in the job header.
+ */
+function extractLocationFromBodyText(): string | null {
+  const lines = (document.body.innerText ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (const line of lines) {
+    if (line.includes(" · ") && /reposted|posted|\d+\s+(?:day|week|month|hour)/i.test(line)) {
+      const location = line.split(" · ")[0].trim();
+      if (location.length > 2 && location.length < 150) {
+        return location;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Find the job description by locating the element whose text content begins
+ * with "About the job" — LinkedIn's standard description section header.
+ * Returns the description text with the header stripped.
+ */
+function extractDescriptionFromPage(): string | null {
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_ELEMENT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) {
+    const el = node as Element;
+    const text = el.textContent?.trim() ?? "";
+    if (/^About the job/i.test(text) && text.length > 100 && el.children.length <= 10) {
+      return text.replace(/^About the job\s*/i, "").trim();
+    }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Main extraction entry point
+// ---------------------------------------------------------------------------
+
 /**
  * Extract structured job data from the current LinkedIn page DOM.
+ * Tries primary BEM selectors (two-panel layout) first, then falls back
+ * to document.title parsing and body text scanning (direct URL layout).
  */
 export function extractJobData(): ExtractionResponse {
   const rawTitle = extractFieldWithFallbacks(JOB_TITLE, JOB_TITLE_FALLBACKS);
@@ -174,6 +248,24 @@ export function extractJobData(): ExtractionResponse {
     seniority_level: insights.seniority_level,
   };
 
+  // Fallback: parse title + company from document.title (direct URL layout).
+  if (data.job_title === null && data.company === null) {
+    const fromTitle = extractFromDocumentTitle();
+    data.job_title = fromTitle.job_title;
+    data.company = fromTitle.company;
+  }
+
+  // Fallback: extract location from body text (direct URL layout).
+  if (data.location === null) {
+    data.location = extractLocationFromBodyText();
+  }
+
+  // Fallback: extract description from "About the job" section (direct URL layout).
+  if (data.description === null) {
+    const rawDesc = extractDescriptionFromPage();
+    if (rawDesc) data.description = normalizeDescriptionText(rawDesc);
+  }
+
   const allNull =
     data.job_title === null &&
     data.company === null &&
@@ -194,6 +286,24 @@ export function extractJobData(): ExtractionResponse {
 // Message listener — only responds to { action: "extract-job" }
 // ---------------------------------------------------------------------------
 
+/**
+ * Async wrapper around extractJobData with retry logic.
+ *
+ * LinkedIn's React app may not have rendered the job detail DOM when the
+ * content script first receives the extract-job message (timing race on page
+ * load). If the initial extraction returns no title and no company, we wait
+ * and retry up to maxAttempts times before giving up.
+ */
+async function extractWithRetry(maxAttempts = 4, delayMs = 600): Promise<ExtractionResponse> {
+  let response = extractJobData();
+  for (let i = 1; i < maxAttempts; i++) {
+    if (response.data.job_title !== null || response.data.company !== null) break;
+    await new Promise<void>((r) => setTimeout(r, delayMs));
+    response = extractJobData();
+  }
+  return response;
+}
+
 chrome.runtime.onMessage.addListener(
   (
     message: unknown,
@@ -205,10 +315,10 @@ chrome.runtime.onMessage.addListener(
       message !== null &&
       (message as Record<string, unknown>).action === "extract-job"
     ) {
-      const response = extractJobData();
-      sendResponse(response);
+      extractWithRetry().then(sendResponse);
+      return true; // Keep channel open for async response.
     }
-    // Return undefined for messages we don't handle (synchronous, no response).
+    // Return undefined for messages we don't handle.
     return undefined;
   },
 );
