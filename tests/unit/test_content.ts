@@ -51,6 +51,10 @@ const fakeLocation = "https://www.linkedin.com/jobs/view/1234567890";
   querySelector(selector: string): MockElement | null {
     return mockElements.get(selector) ?? null;
   },
+  querySelectorAll(_selector: string): ArrayLike<MockElement> {
+    // Job insight buttons are not modeled in the mock DOM; return empty list
+    return [];
+  },
 };
 (globalThis as any).window = {
   location: { href: fakeLocation },
