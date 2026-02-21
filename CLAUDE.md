@@ -49,6 +49,54 @@ npm run test:e2e                # Playwright tests (extension + server) from pro
 # Load unpacked from /extension in chrome://extensions with developer mode
 ```
 
+## Browser Automation — `mcp-run`
+
+`mcp-run` is a CLI tool (not an MCP server) that manages isolated Chromium sessions for AI agents. Use it whenever you need a browser — never launch Chrome directly.
+
+### Extension mode (for manual testing / e2e work with the real extension)
+
+```bash
+RESULT=$(mcp-run launch --agent claude --mode extension --profile persistent --background \
+  --ext /Users/developer/Tools/Carer-Studio-Pro/extension)
+RUN_ID=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['run_id'])")
+
+# Wire the chrome-devtools MCP server to the new session's CDP URL
+mcp-run sync-mcp --ext /Users/developer/Tools/Carer-Studio-Pro/extension
+# then run /mcp in Claude Code to reconnect the MCP server
+```
+
+- Loads the unpacked extension from `/extension`
+- Persistent profile — reuses the same browser window across launches (session is reused if already running)
+- `sync-mcp` updates `~/.mcp.json` atomically — never edit it directly
+
+### Web mode (for general browser automation without the extension)
+
+```bash
+RESULT=$(mcp-run launch --agent claude --mode web --profile ephemeral --background)
+RUN_ID=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['run_id'])")
+CDP_URL=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['cdp_ws_url'])")
+```
+
+### Always stop when done
+
+```bash
+mcp-run stop "$RUN_ID"
+```
+
+### Other commands
+
+```bash
+mcp-run status                  # List all sessions
+mcp-run status --run-id ID      # Show one session
+mcp-run gc                      # Clean up orphaned sessions
+```
+
+### Notes
+
+- `mcp-run` is on `$PATH` at `~/.local/bin/mcp-run`
+- If `launch` returns `"status": "error"`, stop and report the error — do not attempt to connect
+- The skills `/mcp-run:web`, `/mcp-run:extension`, and `/mcp-run:sync-mcp` are shorthand for the above patterns
+
 ## LLM Invocation — `claude -p` Only
 
 All LLM calls use `claude -p` as a subprocess. The Anthropic SDK is not used anywhere.
