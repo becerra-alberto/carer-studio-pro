@@ -25,8 +25,11 @@ def test_cli_help_exit_code_start_server():
     assert exc_info.value.code == 0
 
 
-def test_cli_debug_sets_log_level():
-    ingest_artifacts(["--debug"])
+def test_cli_debug_sets_log_level(tmp_path):
+    db_path = tmp_path / "test.db"
+    inbox = tmp_path / "inbox"
+    inbox.mkdir()
+    ingest_artifacts(["--debug", "--db", str(db_path), "--inbox", str(inbox)])
     assert logging.getLogger().level == logging.DEBUG
 
 
