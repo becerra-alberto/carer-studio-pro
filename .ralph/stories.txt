@@ -1,40 +1,26 @@
-# Source: tasks/prd-job-app-asset-pipeline.md
-# Generated: 2026-02-19T09:00:00Z
-# Stories: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7, 4.1, 4.2, 4.3, 5.1, 5.2, 5.3, 5.4, 6.1, 6.2
+# Source: tasks/prd-pipeline-testing-ingestion.md
+# Generated: 2026-02-21T12:00:00Z
+# Stories: 1.1, 1.2, 2.1, 2.2, 6.1, 3.1, 3.2, 3.3, 4.1, 5.1, 5.2, 7.1
 
 # Ralph Story Queue
 # Format: ID | Title
 
-# [batch:1] — foundational infrastructure (all independent, zero file overlap)
-1.1 | Create SQLite Schema Migration and Migration Runner
-1.3 | Create Python Project Configuration and Shared Config Module
-1.4 | Create Atom Type Taxonomy and Pydantic Models
-1.5 | Create Versioned Atomizer Prompt File
-2.1 | Create Extension Manifest and Selectors Constants
+# [batch:1] — foundational / independent
+1.1 | Validate shim conformance with AtomizerOutput Pydantic model
+1.2 | Add integration test for CHECK constraint compatibility with dedup statuses
+2.1 | Add edge case tests for corrupt PDF, empty file, unsupported extension, zero-segment document
+2.2 | Add scan_inbox filtering and artifact type inference tests
+6.1 | Unit tests for load_prompt, interpolate, invoke with shim — validate logging and error paths
 
-# [batch:2] — server, modules, test infrastructure (depends on batch 1)
-1.2 | Create FastAPI Server with /capture and /status Endpoints
-2.2 | Implement Content Script for LinkedIn DOM Extraction
-3.1 | Implement File Extractors for PDF, DOCX, TXT, and Markdown
-3.2 | Implement Text Segmenter with Type Classification and Offset Tracking
-4.1 | Create Test Fixtures: Mock LinkedIn HTML, Sample Documents, claude -p Shim
-4.2 | Create pytest Configuration, conftest with Temp DB Factory, and Coverage Config
-4.3 | Create Playwright Test Configuration with Server Subprocess Lifecycle
+# [batch:2] — depends on batch 1
+3.1 | Integration test: ingest fixture PDF through segmentation and atomization to atoms in SQLite
+3.2 | Integration test: fail-closed behavior — invalid LLM output quarantined, no partial atoms
+3.3 | Integration test: boilerplate classification updates segments and gates atomization
 
-# [batch:3] — popup UI, pipeline wiring + first unit tests (depends on batch 2)
-2.3 | Implement Popup UI with Preview, Confirmation, Manual Fallback, and Error Handling
-3.3 | Implement Boilerplate Detection via MinHash/LSH
-3.4 | Implement ingest_artifacts CLI Command with Hash-Based Skip and DB Writes
-3.5 | Implement Atomizer: LLM Invocation, Schema Validation, and Fail-Closed Handling
-5.1 | Unit Tests for Extractors: PDF, DOCX, TXT Extraction Correctness
+# [batch:3] — depends on batch 2
+4.1 | Integration test: exact and near-duplicate detection across multiple ingested documents
+5.1 | Validate ingest_artifacts CLI end-to-end with programmatic args, summary output, and DB creation
+5.2 | Validate review_atoms CLI with simulated stdin: accept, edit, reject, confidential, merge, skip, resume
 
-# [batch:4] — dedup, review, segmenter tests, e2e tests (depends on batch 3)
-3.6 | Implement Deduplication Pass with Exact Hash and SimHash Near-Duplicate Detection
-3.7 | Implement review_atoms HITL CLI
-5.2 | Unit Tests for Segmenter and Boilerplate Detection
-6.1 | Playwright Tests for LinkedIn Auto-Extraction, Manual Fallback, and Capture Confirmation
-6.2 | Playwright Tests for Error States, Port Config, Server Endpoints, and Duplicate Capture
-
-# [batch:5] — final unit test coverage (depends on batch 4)
-5.3 | Unit Tests for Schema Validation, Atomizer Fail-Closed, and Deduplication
-5.4 | Unit Tests for Hash-Based Skip, Transactional Integrity, and Review Queue State
+# [batch:4] — full pipeline validation
+7.1 | End-to-end smoke test: ingest → boilerplate → atomize → dedup → verify full provenance chain
