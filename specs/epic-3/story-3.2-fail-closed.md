@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-pipeline-testing-ingestion.md"
 priority: critical
 estimation: medium
-depends_on: ["1.1"]
+depends_on: ["1.1", "3.1"]
 batch: 2
 ---
 

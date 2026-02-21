@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-pipeline-testing-ingestion.md"
 priority: high
 estimation: medium
-depends_on: ["1.1", "1.2"]
+depends_on: ["1.1", "1.2", "3.1"]
 batch: 2
 covers: ["FR-24", "FR-25", "FR-26", "G-8", "SM-6", "AC-7.1", "AC-7.2", "AC-7.3"]
 ---

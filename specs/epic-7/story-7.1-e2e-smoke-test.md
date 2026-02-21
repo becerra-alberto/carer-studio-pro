@@ -90,7 +90,7 @@ File: `tests/integration/test_smoke.py`
 
 - `test_smoke_no_orphaned_records` — After full pipeline, runs foreign key integrity queries: segments reference valid artifacts, atom_sources reference valid atoms and segments, evidence_refs JSON references valid artifact_id and segment_id values, and `failed_atomization` table is empty. **(AC4)**
 
-- `test_smoke_reingestion_is_noop` — Runs `run_ingestion()` a second time on the same inbox, asserts artifact count remains 3, no new segments created, and the summary string contains a "skipped" indicator. **(AC5)**
+- `test_smoke_reingestion_is_noop` — Runs `run_ingestion()` a second time on the same inbox, asserts artifact count remains 4, no new segments created, and the summary string indicates all 4 files were skipped. **(AC5)**
 
 ## Prerequisites (from premortem analysis)
 

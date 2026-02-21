@@ -63,7 +63,7 @@ Key files:
 - `test_001_only_rejects_near_duplicate_status`: Apply only `001_initial_schema.sql`, insert atom with `review_status='near_duplicate'`, assert `IntegrityError` is raised.
 - `test_001_only_accepts_original_statuses`: Apply only `001_initial_schema.sql`, insert atoms with each of `'pending'`, `'accepted'`, `'rejected'`, `'merged'`, assert all succeed.
 - `test_dedup_exact_duplicate_no_integrity_error`: Insert two atoms with identical `text_canonical` into a fully-migrated DB, run `run_dedup()`, assert no exception and the duplicate atom has `review_status='duplicate'`.
-- `test_dedup_near_duplicate_no_integrity_error`: Insert two atoms with similar `text_canonical` (SimHash Hamming distance <= 3) into a fully-migrated DB, run `run_dedup()`, assert no exception and both atoms have `review_status='near_duplicate'`.
+- `test_dedup_near_duplicate_no_integrity_error`: Insert two atoms with similar `text_canonical` (SimHash Hamming distance <= 3) into a fully-migrated DB, run `run_dedup()`, assert no exception and both atoms have `review_status='near_duplicate'`. **Note:** Use text pairs differing by exactly one word to guarantee SimHash proximity, e.g., `"Led migration of 3 microservices to Kubernetes reducing deploy time"` vs `"Led migration of 4 microservices to Kubernetes reducing deploy time"`. Pre-verify with `from pipeline.dedup import simhash, hamming_distance` that `hamming_distance(simhash(a), simhash(b)) <= 3 and hamming_distance(simhash(a), simhash(b)) > 0`.
 - `test_all_valid_review_statuses_accepted`: Parameterized test inserting each of the six valid statuses, asserting all succeed against the fully-migrated schema.
 
 ### Integration/E2E Tests (if applicable)
