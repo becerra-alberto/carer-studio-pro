@@ -91,6 +91,28 @@ mcp-run status --run-id ID      # Show one session
 mcp-run gc                      # Clean up orphaned sessions
 ```
 
+### Accessing the Extension Side Panel via CDP
+
+`chrome-devtools-mcp`'s `list_pages` filters out `chrome-extension://` targets, so the
+side panel **never appears** as a selectable page. This is a known upstream limitation
+(chrome-devtools-mcp issue #96).
+
+**Workaround:** open `sidepanel.html` directly as a regular browser tab. It loads as a
+full `"page"` CDP target with complete tool access. All `chrome.*` extension APIs work
+normally; only `chrome.sidePanel.*` context APIs are absent (irrelevant for automation).
+
+```
+# Extension ID (Job App Asset Pipeline, loaded from /extension)
+EXT_ID=hpjkchbjidfdpinejelnnbmlgfoclgck
+
+# Open side panel as a regular tab — becomes a normal list_pages entry
+mcp__chrome-devtools__new_page  url=chrome-extension://$EXT_ID/sidepanel.html
+```
+
+Use `take_snapshot` → `click` → `evaluate_script` normally from there. The server
+connection indicator (green dot) and all UI interactions work identically to the real
+side panel.
+
 ### Notes
 
 - `mcp-run` is on `$PATH` at `~/.local/bin/mcp-run`
@@ -146,7 +168,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 
 ## SQLite Conventions
 
-- Single file at configurable path (default: `~/Documents/JobApps/pipeline.db`).
+- Single file at configurable path (default: `data/pipeline.db` relative to repo root; override with `CARER_DB_PATH`).
 - All schema changes via numbered migrations in `/db/migrations/` — `{NNN}_{description}.sql`.
 - Server applies pending migrations on startup.
 - No ad-hoc `ALTER TABLE` or `CREATE TABLE` in application code.
