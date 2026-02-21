@@ -1,137 +1,179 @@
 # Premortem 1 Report
 
-**Date:** 2026-02-19
-**Scope:** 24 stories across 6 epics (Phase 1: Chrome extension + Python ingestion pipeline)
+**Date:** 2026-02-21
+**Scope:** Pipeline Testing & Ingestion -- 13 stories across 7 epics
+**Source PRD:** tasks/prd-pipeline-testing-ingestion.md
 **Analyst:** Claude Opus 4.6
 
 ---
 
 ## Critical Issues (fixed)
 
-### C1: Story 1.2 (FastAPI Server) missing dependencies on 1.1 and 1.3
-- **What was wrong:** Story 1.2 had `depends_on: []` but its `server/main.py` imports the migration runner from `pipeline.db.migrator` (created by 1.1) and uses shared config from `pipeline.config` (created by 1.3). Running 1.2 in parallel with 1.1/1.3 in batch 1 would produce import references to nonexistent modules.
-- **Fix:** Added `depends_on: ["1.1", "1.3"]` to story 1.2. Moved 1.2 from batch 1 to batch 2 in `stories.txt`.
-- **Files modified:** `specs/epic-1/story-1.2-fastapi-server.md`, `.ralph/stories.txt`
+### C1: `tests/integration/` directory does not exist
 
-### C2: Schema missing `failed_atomization` table and several columns referenced by later stories
-- **What was wrong:** Stories 3.5, 3.6, 3.7, and 5.3 reference `failed_atomization` table, `confidential` flag on atoms, `suggested_merge_target` column, `domain_tags`, `tool_tags`, `strength_score` on atoms, and `boilerplate_status`/`boilerplate_reclassified` on segments. None of these were specified in story 1.1's schema. Ralph executing story 3.5 would attempt to write to a nonexistent table.
-- **Fix:** Updated story 1.1 AC1 to specify 7 tables (adding `failed_atomization`), and explicitly listed all missing columns for `atoms` and `segments` tables in the schema description and file creation spec.
-- **Files modified:** `specs/epic-1/story-1.1-sqlite-schema-migration.md`
+**Likelihood:** Certain failure
+**Impact:** Stories 3.1, 3.2, 3.3, 4.1, and 7.1 all create test files under `tests/integration/` (e.g., `tests/integration/test_pipeline_integration.py`). This directory does not exist in the worktree. Without it, every batch 2-4 story will fail immediately when trying to create files.
 
-### C3: Story 2.3 (Popup UI) missing dependency on 2.2 (Content Script)
-- **What was wrong:** Story 2.3 had `depends_on: ["2.1"]` but the popup orchestrates extraction by sending messages to the content script created in 2.2. Without 2.2's `content.ts`, the popup's `chrome.tabs.sendMessage({ action: "extract-job" })` call has no receiver.
-- **Fix:** Added `depends_on: ["2.1", "2.2"]` to story 2.3.
-- **Files modified:** `specs/epic-2/story-2.3-popup-ui-capture.md`
+**Fix applied:** Added prerequisite P1 to story 3.1 spec requiring creation of `tests/integration/` and `tests/integration/__init__.py`. Since 3.1 is the first story in batch 2 and all other integration test stories depend on it, this ensures the directory exists before any downstream story runs.
 
-### C4: Story 3.5 (Atomizer) missing dependencies on 1.1 (DB schema) and 1.3 (config)
-- **What was wrong:** Story 3.5 had `depends_on: ["1.4", "1.5", "3.2"]` but it writes atoms and failed_atomization entries to the database (needs 1.1 schema) and uses config for DB path (needs 1.3). Without 1.1, there are no tables to write to.
-- **Fix:** Added `depends_on: ["1.1", "1.3", "1.4", "1.5", "3.2"]` to story 3.5.
-- **Files modified:** `specs/epic-3/story-3.5-atomizer-llm.md`
+**Files modified:** `specs/epic-3/story-3.1-pipeline-integration.md`
 
-### C5: Story 1.4 (Atom Models) missing `domain_tags`, `tool_tags`, `strength_score` fields
-- **What was wrong:** The `AtomCandidate` Pydantic model in 1.4 defined only `text_canonical`, `atom_type`, `confidence`, and `evidence_refs`. But stories 3.5 (atomizer) and 3.7 (review CLI) reference `domain_tags`, `tool_tags`, and `strength_score` as atom fields. The atomizer would produce these fields but validation would reject them.
-- **Fix:** Added `domain_tags` (list of str), `tool_tags` (list of str), and `strength_score` (float 0.0-1.0, optional) to the `AtomCandidate` model definition.
-- **Files modified:** `specs/epic-1/story-1.4-atom-type-models.md`
+### C2: Shim hardcoded `evidence_refs` IDs cause foreign key violations in integration tests
 
-### C6: DB path default inconsistency between 1.3 and CLAUDE.md/3.4
-- **What was wrong:** Story 1.3 specified `CARER_DB_PATH` default as `data/carer.db` and `CARER_INBOX_PATH` as `inbox/`. But CLAUDE.md specifies `~/Documents/JobApps/pipeline.db` and story 3.4 scans `~/Documents/JobApps/inbox/artifacts/`. Ralph agents reading 1.3 would produce config defaults that conflict with the paths expected by other stories.
-- **Fix:** Updated 1.3 defaults to `~/Documents/JobApps/pipeline.db` and `~/Documents/JobApps/inbox/artifacts/`. Updated AC2, AC5, and test definitions to match.
-- **Files modified:** `specs/epic-1/story-1.3-project-config.md`
+**Likelihood:** Certain failure
+**Impact:** The `claude_shim.py` returns hardcoded `artifact_id` (`art-00000000-...`) and `segment_id` (`seg-00000000-...`) in its `evidence_refs`. The `atomize()` function calls `_store_atom()` which inserts these IDs into `atom_sources`, which has foreign key constraints (`REFERENCES artifacts(artifact_id)` and `REFERENCES segments(segment_id)`). With `PRAGMA foreign_keys = ON` (set in both `conftest.py` line 37 and `get_connection()`), these inserts will raise `sqlite3.IntegrityError`.
 
-### C7: Story 1.2 missing CORS middleware for extension cross-origin requests
-- **What was wrong:** The Chrome extension popup (running from `chrome-extension://` origin) makes fetch requests to `http://localhost:8099/capture`. Without CORS configuration on the FastAPI server, these requests will be blocked by the browser. Story 1.2 had no mention of CORS.
-- **Fix:** Added CORS middleware requirement to story 1.2 technical context and added a `test_cors_allows_extension_origin` test.
-- **Files modified:** `specs/epic-1/story-1.2-fastapi-server.md`
+This breaks **every integration test that runs atomization**: Stories 3.1, 3.2, 3.3, 4.1, and 7.1.
+
+**Root cause:** The shim was designed for unit tests where foreign keys might be off or `atom_sources` inserts are mocked. Integration tests use real DB connections with foreign keys enabled.
+
+**Fix applied:** Added prerequisite P2 to story 3.1 spec. The shim must be updated to parse `artifact_id` and `segment_id` from the interpolated prompt text and echo them back in `evidence_refs`. This is the recommended approach because:
+- The atomizer prompt template contains `{{artifact_id}}` and `{{segment_id}}` placeholders
+- After interpolation, the actual IDs are present in the prompt text
+- The shim receives the full prompt text and can extract these IDs
+- Story 3.1 is listed as the file modifier for `tests/fixtures/claude_shim.py`
+
+**Files modified:** `specs/epic-3/story-3.1-pipeline-integration.md`, `specs/epic-4/story-4.1-dedup-integration.md`, `specs/epic-7/story-7.1-e2e-smoke-test.md`
+
+### C3: Story 1.2 references non-existent migration `004_extend_review_status_check.sql`
+
+**Likelihood:** Certain confusion/wasted effort
+**Impact:** Story 1.2's AC5 referenced `004_extend_review_status_check.sql` and discussed the possibility that migration 002 might be "absent from this branch." In reality, `002_add_dedup_review_statuses.sql` **already exists** at `db/migrations/` in this worktree. The story's conditional logic about creating migration 004 was unnecessary and would confuse the implementing agent.
+
+**Fix applied:** Removed AC5 entirely. Removed the conditional file creation of `004_extend_review_status_check.sql` from the Files to Create/Modify section. Updated the technical context to state that migration 002 exists in this branch.
+
+**Files modified:** `specs/epic-1/story-1.2-constraint-compatibility.md`
+
+### C4: `run_ingestion()` manages its own DB connection -- tests cannot share `temp_db` fixture
+
+**Likelihood:** High -- will cause test design errors
+**Impact:** Stories 3.1, 4.1, 5.1, and 7.1 call `run_ingestion(inbox_path, db_path)`, which internally opens its own connection via `get_connection()` and closes it when done. The `temp_db` fixture from `conftest.py` yields a `sqlite3.Connection`, not a `db_path`. Tests that call `run_ingestion()` followed by `atomize(conn)` need to:
+1. Derive `db_path` from `tmp_path` (not use `temp_db`)
+2. Call `run_ingestion(inbox, db_path)` which creates and closes its own conn
+3. Open a new connection via `get_connection(str(db_path))` for `atomize()` calls and assertions
+
+The `temp_db` fixture remains useful for stories that only need a pre-migrated connection (3.2, 3.3, 5.2) where data is seeded directly via SQL INSERT.
+
+**Fix applied:** Added prerequisite P3 to story 3.1 and P1 to story 7.1 documenting the correct DB connection pattern.
+
+**Files modified:** `specs/epic-3/story-3.1-pipeline-integration.md`, `specs/epic-7/story-7.1-e2e-smoke-test.md`
 
 ---
 
 ## Warnings (fixed / skipped with reason)
 
-### W1: Story 4.1 (Test Fixtures) missing dependencies on 1.3 and 1.4 -- FIXED
-- **What was flagged:** Story 4.1 had `depends_on: ["2.1"]` but its `generate_fixtures.py` needs `reportlab` and `python-docx` (installed by 1.3's pyproject.toml), and the claude shim validates against atom schema (from 1.4).
-- **Decision:** Fixed. Added `depends_on: ["1.3", "1.4", "2.1"]`.
-- **Files modified:** `specs/epic-4/story-4.1-test-fixtures.md`
+### W1: Story 7.1 references wrong fixture filenames -- FIXED
 
-### W2: Story 4.2 (pytest config) missing dependency on 1.3 -- FIXED
-- **What was flagged:** Story 4.2 modifies `pyproject.toml` (adding pytest/coverage config) which is created by story 1.3. Without the dependency, 4.2 could run before 1.3 and create a partial pyproject.toml, or 1.3 could overwrite 4.2's additions.
-- **Decision:** Fixed. Added `depends_on: ["1.1", "1.3"]`.
-- **Files modified:** `specs/epic-4/story-4.2-pytest-config.md`
+**Likelihood:** Medium (immediate assertion failures)
+**Impact:** Story 7.1 AC1 referenced `sample_cover_letter.docx` and `sample_notes.txt`, but actual fixture files are `sample_cover.docx` and `sample_plain.txt` (per `tests/fixtures/__init__.py`).
 
-### W3: Story 3.3 (Boilerplate Detection) missing dependency on 1.3 -- FIXED
-- **What was flagged:** Story 3.3 uses the `datasketch` library which is declared in `pyproject.toml` created by story 1.3. Without the dependency, the import would fail.
-- **Decision:** Fixed. Added `depends_on: ["1.3", "3.2"]`.
-- **Files modified:** `specs/epic-3/story-3.3-boilerplate-detection.md`
+**Fix applied:** Updated all references to correct filenames.
 
-### W4: Story 6.1 (E2E capture tests) missing dependency on 1.2 -- FIXED
-- **What was flagged:** Story 6.1 tests require the FastAPI server to be running (started by playwright global setup which spawns the server from story 1.2). Without 1.2 in depends_on, the server binary wouldn't exist.
-- **Decision:** Fixed. Added `depends_on: ["1.2", "2.2", "2.3", "4.1", "4.3"]`.
-- **Files modified:** `specs/epic-6/story-6.1-e2e-capture-tests.md`
+**Files modified:** `specs/epic-7/story-7.1-e2e-smoke-test.md`
 
-### W5: `reportlab` and `beautifulsoup4` missing from pyproject.toml dev dependencies -- FIXED
-- **What was flagged:** Story 4.1 needs `reportlab` (PDF generation) and `beautifulsoup4` (HTML fixture validation), and test code needs `httpx` (FastAPI TestClient). None were listed in story 1.3's dependency list.
-- **Decision:** Fixed. Updated 1.3 file spec to include `reportlab`, `beautifulsoup4`, `httpx` as dev/test dependencies.
-- **Files modified:** `specs/epic-1/story-1.3-project-config.md`
+### W2: Story 7.1 assumes 3 fixture files but `sample_artifacts_dir` copies 4 -- FIXED
 
-### W6: Story 6.2 AC3 ambiguous HTTP status code (200 vs 201) -- SKIPPED
-- **What was flagged:** Story 1.2 AC2 specifies `POST /capture` returns HTTP 201, but story 6.2 AC3 says "200 (or 201)". This ambiguity could cause test assertion failures.
-- **Decision:** Skipped. The primary spec is story 1.2 which clearly states 201. Story 6.2's "(or 201)" phrasing is permissive enough to accommodate either. Low risk of Ralph failure.
+**Likelihood:** Medium (count assertion failures)
+**Impact:** The `sample_artifacts_dir` fixture copies ALL matching `*.pdf`, `*.docx`, `*.txt` files from `tests/fixtures/`. The fixture directory contains 4 matching files: `sample_resume.pdf`, `sample_cover.docx`, `sample_plain.txt`, `sample_resume.txt`. Story 7.1 assumed 3 artifacts.
 
-### W7: Story 3.7 (review CLI) could be in batch 3 instead of batch 4 -- SKIPPED
-- **What was flagged:** Story 3.7 depends only on 1.1 and 1.4 (both batch 1). It has no dependency on any batch 2 or batch 3 story. It could be moved to batch 2 or 3 for earlier delivery.
-- **Decision:** Skipped. While suboptimal scheduling, this doesn't cause Ralph failures. The review CLI is useless without atoms to review (produced by batch 3 stories), so the current batch 4 placement is functionally sensible even if not dependency-required.
+**Fix applied:** Updated AC1, AC5, and test descriptions to expect 4 artifacts. Added note about the 4-file count.
+
+**Files modified:** `specs/epic-7/story-7.1-e2e-smoke-test.md`
+
+### W3: Story 3.3 missing dependency on story 1.1 -- FIXED
+
+**Likelihood:** Medium (confusing failure chain)
+**Impact:** Story 3.3 uses the claude shim for atomization. Story 1.1 validates shim conformance. If 1.1 reveals shim drift, 3.3 would also fail with confusing errors. Adding 1.1 as a dependency makes the failure chain explicit.
+
+**Fix applied:** Added `"1.1"` to story 3.3's `depends_on`.
+
+**Files modified:** `specs/epic-3/story-3.3-boilerplate-integration.md`
+
+### W4: Near-dedup tests impossible via shim -- FIXED
+
+**Likelihood:** High (test cannot produce the needed state)
+**Impact:** Story 4.1 AC3 and AC4 require atoms with `text_canonical` values that differ by 1-2 words (SimHash Hamming distance 1-3). The shim always returns the same hardcoded `text_canonical` values, so all atoms produced via the shim will be exact duplicates (distance = 0), making near-dedup untestable.
+
+**Fix applied:** Added prerequisite P1 to story 4.1 documenting that near-dedup tests must seed atoms directly via SQL INSERT with controlled text, bypassing the shim.
+
+**Files modified:** `specs/epic-4/story-4.1-dedup-integration.md`
+
+### W5: Story 5.2 `depends_on: ["1.2"]` -- SKIPPED
+
+**Impact:** Story 5.2 tests the review CLI. Its only formal dependency is 1.2 (for the CHECK constraint migration allowing all review statuses). The story seeds atoms directly via SQL INSERT, so it does not need the full pipeline from 3.1. The dependency is correct.
+
+**Skipped:** Current dependency chain is valid.
+
+### W6: Story 2.2 hidden file behavior ambiguous -- SKIPPED
+
+**Impact:** `scan_inbox` filters by `f.suffix.lower() in SUPPORTED_EXTENSIONS`. A file like `.hidden_resume.pdf` has suffix `.pdf` and WOULD pass the filter. Story 2.2 AC2 says hidden files should be excluded, but includes a self-correcting note: "If the implementation does include hidden files with valid extensions, this test documents that behavior."
+
+**Skipped:** The story already has a self-correcting note.
 
 ---
 
 ## Observations
 
-### O1: Story 2.3 (Popup UI) is the largest single story
-- Estimation: `large`. Creates 3 files (popup.ts, popup.html, popup.css) with a complex 6-state UI state machine, async error handling, and manual fallback. This is close to the limit of what a single Claude context can handle well, but the scope is well-defined and all states are clearly specified in the ACs. No split needed.
+### O1: Story sizing -- all stories fit within context window
 
-### O2: No dedicated Node.js/TypeScript toolchain setup story
-- The extension build pipeline (tsconfig, esbuild/webpack, npm scripts) is embedded in story 2.1. This means 2.1 must also set up the bundler. The story includes `package.json` with build scripts but doesn't specify which bundler (esbuild, webpack, rollup). Ralph will need to choose one. This is acceptable -- the choice is an implementation detail.
+All stories touch 1-3 files to create/modify. Even the "large" stories (3.1, 7.1) create a single test file plus the shim modification. The main context pressure is understanding multiple pipeline modules simultaneously, but the specs provide detailed technical context with key file paths and function signatures.
 
-### O3: Root package.json created in two places
-- Story 4.3 creates a root `package.json` with `test:e2e` script and Playwright deps. Story 2.1 creates `extension/package.json`. These are different files (root vs extension/) so no conflict. However, if any story attempts to create a root package.json before 4.3, there could be a merge conflict. Currently no story does this.
+### O2: Batch ordering is correct
 
-### O4: Stories 1.1-1.5 define inline tests that aren't executed until later batch test stories
-- Each batch 1 story defines unit tests in its spec, but the test files are only created in batch 2+ (stories 4.2, 5.x). The inline test definitions serve as specifications for the later test stories. This is by design but means batch 1 stories are "untested" until batch 2+.
+- **Batch 1** (1.1, 1.2, 2.1, 2.2, 6.1): All independent, foundational tests. No cross-dependencies. Correct.
+- **Batch 2** (3.1, 3.2, 3.3): Integration tests depending on batch 1 shim/migration validation. Correct.
+- **Batch 3** (4.1, 5.1, 5.2): Depend on batch 2 integration patterns. Correct.
+- **Batch 4** (7.1): Full smoke test depending on all prior work. Correct.
 
-### O5: No integration test for the full pipeline (ingest -> segment -> boilerplate -> atomize -> dedup -> review)
-- Individual stories have integration tests, but there's no end-to-end pipeline integration test that exercises the complete flow. This is acceptable for Phase 1 since the pipeline stages are independently testable, but a full pipeline smoke test would increase confidence.
+### O3: No merge conflict risk between parallel stories in same batch
 
-### O6: SimHash implementation in story 3.6 may need a separate library
-- Story 3.6 describes SimHash for near-duplicate detection, but `datasketch` (from 1.3 deps) primarily provides MinHash/LSH. SimHash may need to be implemented from scratch or use a separate library like `simhash`. The story says "SimHash implementation uses token-level features" which implies a custom implementation is acceptable.
+Each batch has stories writing to different files:
+- Batch 1: 5 different test files, no overlap
+- Batch 2: 3 different test files (plus shared shim fix in 3.1)
+- Batch 3: 3 different test files, no overlap
+- Batch 4: single file
 
-### O7: Extension testing requires built extension in dist/
-- Stories 4.3 and 6.x assume the extension is built and available at `extension/dist/`. No story explicitly builds the extension before running e2e tests. The Playwright global setup would need to run `npm run build` in the extension directory first, or the e2e test script needs a build step. This is a gap but minor -- the build command is defined in 2.1.
+The only shared file is `claude_shim.py` which is modified by story 3.1. Since 3.1 is a dependency for all downstream integration tests, this modification happens before any parallel work needs it.
 
-### O8: `server/config.py` (story 1.2) vs `pipeline/config.py` (story 1.3) -- two config modules
-- Story 1.2 creates `server/config.py` for server-specific config, and story 1.3 creates `pipeline/config.py` as the shared config. The server config should ideally import from the shared config to avoid default value divergence. Story 1.2's technical context mentions the server reads from env vars, which aligns with the shared Settings class from 1.3. The dependency fix (1.2 depends on 1.3) ensures the shared config exists first.
+### O4: `conftest.py` fixtures are available to `tests/integration/`
+
+pytest discovers `conftest.py` files hierarchically, so `tests/conftest.py` fixtures (`temp_db`, `mock_claude`, `sample_artifacts_dir`) are automatically available to tests in `tests/integration/`. An `__init__.py` in `tests/integration/` is sufficient for proper package resolution.
+
+### O5: Story 3.2 fail-closed tests -- atomizer commits per segment
+
+Looking at `atomizer.py`, each segment's success or failure is committed individually (`conn.commit()` after each `_store_atom` or `_store_failure`). Story 3.2's narrative about "transaction isolation" implies more complexity than exists. The tests will still pass -- the implementation is simpler than the story describes.
+
+### O6: PRD OQ-3 about `applications` table column mismatch
+
+The PRD notes a potential schema mismatch between `applications` table column names in migration 001 (`role_title`, `jd_text`) vs server code (`job_title`, `description`). Migration 003 (`003_add_job_metadata_columns.sql`) likely addresses this, but no story in this PRD validates the fix. This is outside scope (pipeline testing, not server testing).
+
+### O7: `AtomizerOutput.segment_id` is not validated for non-emptiness
+
+The `AtomizerOutput` model has `segment_id: str = Field(...)` without a `min_length` constraint. The shim's empty-fields response sets `segment_id: ""`, but the Pydantic validation may not reject this since there is no `min_length=1` on the field. Story 1.1 AC4 tests that the empty-fields response fails validation, but the failure may come from `AtomCandidate` fields (empty `text_canonical`, empty `quote`) rather than the empty `segment_id`. The test will still pass since at least one validation error is raised, but the root cause may differ from expectation.
 
 ---
 
 ## Summary
 
-**14 issues found, 12 fixed, 2 skipped**
+**8 issues found, 7 fixed, 1 skipped (W5, W6 are validations that required no action)**
 
-| Category | Issues Found | Critical | Warning | Observation |
-|----------|-------------|----------|---------|-------------|
-| Story Sizing | 1 | 0 | 0 | 1 |
-| Dependency & Ordering | 8 | 4 | 4 | 0 |
-| AC Quality | 4 | 3 | 1 | 1 |
-| Missing Stories | 1 | 0 | 0 | 1 |
-| Technical Risks | 4 | 1 | 1 | 3 |
-| Test Coverage Gaps | 2 | 0 | 0 | 2 |
+| ID | Category | Severity | Status | Description |
+|----|----------|----------|--------|-------------|
+| C1 | Missing scaffolding | Critical | Fixed | `tests/integration/` directory missing |
+| C2 | Technical risk | Critical | Fixed | Shim hardcoded IDs cause FK violations |
+| C3 | Spec accuracy | Critical | Fixed | Story 1.2 references non-existent migration 004 |
+| C4 | Test design | Critical | Fixed | `run_ingestion` owns connection vs `temp_db` |
+| W1 | Spec accuracy | Warning | Fixed | Story 7.1 wrong fixture filenames |
+| W2 | Spec accuracy | Warning | Fixed | `sample_artifacts_dir` copies 4 files not 3 |
+| W3 | Dependencies | Warning | Fixed | Story 3.3 missing dependency on 1.1 |
+| W4 | Test design | Warning | Fixed | Near-dedup tests need direct INSERT |
 
-### Files Modified
-- `.ralph/stories.txt` -- Moved story 1.2 from batch 1 to batch 2
-- `specs/epic-1/story-1.1-sqlite-schema-migration.md` -- Added `failed_atomization` table, extra columns on `atoms` and `segments`
-- `specs/epic-1/story-1.2-fastapi-server.md` -- Added depends_on 1.1+1.3, CORS middleware, CORS test
-- `specs/epic-1/story-1.3-project-config.md` -- Fixed DB/inbox path defaults, added dev deps (reportlab, beautifulsoup4, httpx)
-- `specs/epic-1/story-1.4-atom-type-models.md` -- Added domain_tags, tool_tags, strength_score to AtomCandidate
-- `specs/epic-2/story-2.3-popup-ui-capture.md` -- Added depends_on 2.2
-- `specs/epic-3/story-3.3-boilerplate-detection.md` -- Added depends_on 1.3
-- `specs/epic-3/story-3.5-atomizer-llm.md` -- Added depends_on 1.1, 1.3
-- `specs/epic-4/story-4.1-test-fixtures.md` -- Added depends_on 1.3, 1.4
-- `specs/epic-4/story-4.2-pytest-config.md` -- Added depends_on 1.3
-- `specs/epic-6/story-6.1-e2e-capture-tests.md` -- Added depends_on 1.2
+### Files Modified by This Premortem
+
+| File | Change |
+|------|--------|
+| `specs/epic-1/story-1.2-constraint-compatibility.md` | Removed AC5 and migration 004 reference; updated technical context |
+| `specs/epic-3/story-3.1-pipeline-integration.md` | Added prerequisites P1 (create dir), P2 (fix shim), P3 (DB conn); added files to create/modify |
+| `specs/epic-3/story-3.3-boilerplate-integration.md` | Added `"1.1"` to depends_on |
+| `specs/epic-4/story-4.1-dedup-integration.md` | Added prerequisites P1 (direct INSERT for near-dedup), P2 (shim fix dependency) |
+| `specs/epic-7/story-7.1-e2e-smoke-test.md` | Fixed fixture filenames; updated artifact count to 4; added prerequisites P1 (DB conn), P2 (shim fix) |

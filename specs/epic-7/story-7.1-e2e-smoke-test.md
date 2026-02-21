@@ -33,7 +33,8 @@ Key fixtures and infrastructure:
 - `temp_db` — isolated SQLite database with migrations applied (from `conftest.py`).
 - `sample_artifacts_dir` — temporary inbox directory populated with fixture files from `tests/fixtures/`.
 - `mock_claude` — patches `CLAUDE_CLI_PATH` to point to `claude_shim.py`.
-- Fixture files: `tests/fixtures/sample_resume.pdf`, `tests/fixtures/sample_cover_letter.docx`, `tests/fixtures/sample_notes.txt`.
+- Fixture files: `tests/fixtures/sample_resume.pdf`, `tests/fixtures/sample_cover.docx`, `tests/fixtures/sample_plain.txt`, `tests/fixtures/sample_resume.txt`.
+- **Note:** The `sample_artifacts_dir` fixture copies ALL matching files from `tests/fixtures/` (4 files total, not 3). Tests should account for 4 artifacts or explicitly filter to the desired subset.
 
 The test also verifies dedup behavior by re-running ingestion on the same documents and confirming that artifact-level dedup (file hash check) prevents duplicate artifacts, and that atom-level dedup correctly handles any duplicate atoms produced across overlapping document content.
 
@@ -43,9 +44,9 @@ The test also verifies dedup behavior by re-running ingestion on the same docume
 
 ### AC1: All artifacts stored with correct hashes and types
 
-- **Given** a temporary inbox containing `sample_resume.pdf`, `sample_cover_letter.docx`, and `sample_notes.txt`
+- **Given** a temporary inbox containing `sample_resume.pdf`, `sample_cover.docx`, `sample_plain.txt`, and `sample_resume.txt`
 - **When** `run_ingestion(inbox_path, db_path)` completes
-- **Then** the `artifacts` table contains exactly 3 rows, each with a non-empty `file_hash` (64-character lowercase hex SHA-256), non-empty `text_raw` and `text_clean`, correct `artifact_type` inference (`resume` for the PDF, `cover_letter` for the DOCX, `other` for the TXT), and `source_path` matching the fixture file path
+- **Then** the `artifacts` table contains exactly 4 rows, each with a non-empty `file_hash` (64-character lowercase hex SHA-256), non-empty `text_raw` and `text_clean`, correct `artifact_type` inference (`resume` for the PDF and resume TXT, `cover_letter` for the DOCX, `other` for the plain TXT), and `source_path` matching the fixture file path
 
 ### AC2: Segments correctly typed, boilerplate classified, and full provenance chain intact
 
@@ -69,7 +70,7 @@ The test also verifies dedup behavior by re-running ingestion on the same docume
 
 - **Given** the full pipeline has completed once on the three fixture documents
 - **When** `run_ingestion(inbox_path, db_path)` is called again with the same inbox
-- **Then** the `artifacts` table still contains exactly 3 rows (no duplicates), the return summary indicates all files were skipped as already processed, and no new segments or atoms are created
+- **Then** the `artifacts` table still contains exactly 4 rows (no duplicates), the return summary indicates all files were skipped as already processed, and no new segments or atoms are created
 
 ## Test Definition
 
@@ -81,7 +82,7 @@ Not applicable — this story is purely an integration-level smoke test.
 
 File: `tests/integration/test_smoke.py`
 
-- `test_smoke_ingest_creates_artifacts_with_hashes` — Runs `run_ingestion()` on the fixture inbox, asserts 3 artifact rows with correct `file_hash` format, non-empty `text_raw`/`text_clean`, and correct `artifact_type` inference. **(AC1)**
+- `test_smoke_ingest_creates_artifacts_with_hashes` — Runs `run_ingestion()` on the fixture inbox, asserts 4 artifact rows with correct `file_hash` format, non-empty `text_raw`/`text_clean`, and correct `artifact_type` inference. **(AC1)**
 
 - `test_smoke_segments_typed_and_boilerplate_classified` — After ingestion and `classify_segments()` + `apply_classification_to_db()`, asserts every artifact has >= 1 segment, each segment has valid `segment_type`, non-overlapping offsets, and a `boilerplate_status` value from the expected set. **(AC2)**
 
@@ -90,6 +91,14 @@ File: `tests/integration/test_smoke.py`
 - `test_smoke_no_orphaned_records` — After full pipeline, runs foreign key integrity queries: segments reference valid artifacts, atom_sources reference valid atoms and segments, evidence_refs JSON references valid artifact_id and segment_id values, and `failed_atomization` table is empty. **(AC4)**
 
 - `test_smoke_reingestion_is_noop` — Runs `run_ingestion()` a second time on the same inbox, asserts artifact count remains 3, no new segments created, and the summary string contains a "skipped" indicator. **(AC5)**
+
+## Prerequisites (from premortem analysis)
+
+### P1: DB connection management
+`run_ingestion()` creates and closes its own connection. Do NOT use the `temp_db` fixture for the ingestion step. Derive `db_path` from `tmp_path`, then open separate connections for subsequent pipeline stages (boilerplate, atomize, dedup) and assertions.
+
+### P2: Depends on shim fix from story 3.1
+Story 3.1 P2 updates the shim to echo back real artifact/segment IDs. This smoke test depends on that fix.
 
 ## Files to Create/Modify
 

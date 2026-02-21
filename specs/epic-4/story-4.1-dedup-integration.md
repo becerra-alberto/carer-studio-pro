@@ -90,6 +90,14 @@ File: `tests/integration/test_dedup_integration.py`
 
 - `test_dedup_status_fields_persisted_correctly` -- After a full ingestion + atomization + dedup cycle with multiple documents, queries the `atoms` table and asserts: duplicates have correct `review_status` and `updated_at`, near-duplicates have valid `suggested_merge_target` referencing existing `atom_id` values, and unaffected atoms remain `pending` with null `suggested_merge_target`. **(AC5)**
 
+## Prerequisites (from premortem analysis)
+
+### P1: Near-dedup tests require direct SQL INSERT, not the shim
+The claude shim always returns the same hardcoded `text_canonical` values regardless of input. This makes exact-dedup trivially testable (all atoms have identical text), but makes near-dedup testing impossible via the shim (all atoms would be exact duplicates, Hamming distance = 0). Tests for AC3 (near-duplicate flagging) and AC4 (exact duplicates excluded from near-dedup) must directly INSERT atoms with controlled `text_canonical` values that differ by 1-2 words, bypassing the shim entirely. Only AC1 (artifact-level dedup) and AC2 (exact atom dedup) can use the full pipeline with the shim.
+
+### P2: Depends on shim fix from story 3.1
+Story 3.1 P2 updates the shim to echo back real IDs. Tests in this story that run atomization via the shim depend on that fix being applied.
+
 ## Files to Create/Modify
 
 - `tests/integration/test_dedup_integration.py` -- New integration test file with 5 tests covering artifact-level and atom-level deduplication across multiple ingested documents (create)

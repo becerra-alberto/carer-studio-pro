@@ -80,5 +80,18 @@ Database tables involved:
 ### Integration/E2E Tests (if applicable)
 All tests in this story are integration tests. They exercise the real `run_ingestion` and `atomize` functions against a real (temp) SQLite database with real fixture files, with only the `claude -p` subprocess mocked via the shim.
 
+## Prerequisites (from premortem analysis)
+
+### P1: Create `tests/integration/` directory
+The `tests/integration/` directory does not exist. Create it with an `__init__.py` before writing the test file.
+
+### P2: Fix claude shim to echo back real IDs
+The `claude_shim.py` returns hardcoded `artifact_id` and `segment_id` values in `evidence_refs`. With `PRAGMA foreign_keys = ON`, these will cause `IntegrityError` when `_store_atom()` inserts into `atom_sources`. The shim must be updated to parse the interpolated `artifact_id` and `segment_id` from the prompt text and use them in the response. This is a blocking prerequisite for all integration tests that exercise atomization.
+
+### P3: DB connection management
+`run_ingestion(inbox_path, db_path)` creates and closes its own database connection internally. Tests must NOT use the `temp_db` fixture for the ingestion step. Instead, derive `db_path` from `tmp_path`, call `run_ingestion()`, then open a separate connection for `atomize()` and assertion queries. The `temp_db` fixture can be used for tests that only call `atomize()` on pre-seeded data.
+
 ## Files to Create/Modify
+- `tests/integration/__init__.py` -- Empty package init for integration test directory (create)
+- `tests/fixtures/claude_shim.py` -- Update shim to parse artifact_id and segment_id from prompt and echo them back in evidence_refs (modify)
 - `tests/integration/test_pipeline_integration.py` -- New integration test file exercising the full pipeline: ingestion of `sample_resume.pdf`, atomization via claude shim, and verification of the complete provenance chain across artifacts, segments, atoms, and atom_sources tables (create)
