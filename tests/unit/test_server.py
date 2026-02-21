@@ -5,6 +5,7 @@ Covers:
   - ServerConfig defaults and env overrides
   - CORS headers for Chrome extension origins
   - POST /capture round-trip (valid + invalid)
+  - POST /capture with enhanced job metadata fields
   - GET /status health check
   - Startup migration application
   - Duplicate source_url allowed
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import tempfile
 import uuid
 
 import pytest
@@ -66,6 +66,22 @@ def _valid_payload() -> dict:
     }
 
 
+def _full_payload() -> dict:
+    """Payload with all enhanced metadata fields populated."""
+    return {
+        "company": "Together AI",
+        "job_title": "Software Engineer (ML Platform)",
+        "description": "Build ML platform infrastructure for inference at scale.",
+        "source_url": "https://www.linkedin.com/jobs/search/?currentJobId=4326286114",
+        "location": "Amsterdam, North Holland, Netherlands",
+        "linkedin_job_id": "4326286114",
+        "work_arrangement": "On-site",
+        "employment_type": "Full-time",
+        "seniority_level": "Mid-Senior level",
+        "captured_at": "2026-02-21T12:00:00Z",
+    }
+
+
 # ── Unit: Pydantic Models ──────────────────────────────────────────────────
 
 class TestCaptureRequestValidation:
@@ -85,6 +101,22 @@ class TestCaptureRequestValidation:
         from server.models import CaptureRequest
         with pytest.raises(ValidationError):
             CaptureRequest()
+
+    def test_optional_metadata_fields_default_none(self):
+        from server.models import CaptureRequest
+        req = CaptureRequest(**_valid_payload())
+        assert req.linkedin_job_id is None
+        assert req.work_arrangement is None
+        assert req.employment_type is None
+        assert req.seniority_level is None
+
+    def test_all_metadata_fields_accepted(self):
+        from server.models import CaptureRequest
+        req = CaptureRequest(**_full_payload())
+        assert req.linkedin_job_id == "4326286114"
+        assert req.work_arrangement == "On-site"
+        assert req.employment_type == "Full-time"
+        assert req.seniority_level == "Mid-Senior level"
 
 
 class TestCaptureResponseModel:
@@ -170,17 +202,89 @@ class TestPostCapture:
         # Verify it's a valid UUID
         uuid.UUID(body["application_id"])
 
-        # Confirm row in DB
+        # Confirm row in DB with new column names
         conn = sqlite3.connect(tmp_db)
         row = conn.execute(
-            "SELECT company, role_title, jd_text, status FROM applications WHERE application_id = ?",
+            "SELECT company, job_title, description, status FROM applications WHERE application_id = ?",
             (body["application_id"],),
         ).fetchone()
         conn.close()
         assert row is not None
         assert row[0] == "Acme Corp"
         assert row[1] == "Senior Engineer"
+        assert row[2] == "Build amazing things with Python and FastAPI."
         assert row[3] == "captured"
+
+    def test_round_trip_with_metadata(self, client, tmp_db):
+        """POST /capture with all enhanced metadata fields stores them in DB."""
+        payload = _full_payload()
+        resp = client.post("/capture", json=payload)
+        assert resp.status_code == 201
+        body = resp.json()
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            """SELECT company, job_title, description, location,
+                      linkedin_job_id, work_arrangement, employment_type, seniority_level, status
+               FROM applications WHERE application_id = ?""",
+            (body["application_id"],),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == "Together AI"
+        assert row[1] == "Software Engineer (ML Platform)"
+        assert row[2] == "Build ML platform infrastructure for inference at scale."
+        assert row[3] == "Amsterdam, North Holland, Netherlands"
+        assert row[4] == "4326286114"
+        assert row[5] == "On-site"
+        assert row[6] == "Full-time"
+        assert row[7] == "Mid-Senior level"
+        assert row[8] == "captured"
+
+    def test_round_trip_without_metadata(self, client, tmp_db):
+        """POST /capture without metadata fields stores NULLs for optional columns."""
+        resp = client.post("/capture", json=_valid_payload())
+        assert resp.status_code == 201
+        body = resp.json()
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT linkedin_job_id, work_arrangement, employment_type, seniority_level FROM applications WHERE application_id = ?",
+            (body["application_id"],),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] is None  # linkedin_job_id
+        assert row[1] is None  # work_arrangement
+        assert row[2] is None  # employment_type
+        assert row[3] is None  # seniority_level
+
+    def test_source_auto_detection_linkedin(self, client, tmp_db):
+        """Source is auto-detected as 'linkedin' from source_url."""
+        payload = _full_payload()
+        resp = client.post("/capture", json=payload)
+        body = resp.json()
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT source FROM applications WHERE application_id = ?",
+            (body["application_id"],),
+        ).fetchone()
+        conn.close()
+        assert row[0] == "linkedin"
+
+    def test_source_auto_detection_manual(self, client, tmp_db):
+        """Source is auto-detected as 'manual' for non-LinkedIn URLs."""
+        resp = client.post("/capture", json=_valid_payload())
+        body = resp.json()
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT source FROM applications WHERE application_id = ?",
+            (body["application_id"],),
+        ).fetchone()
+        conn.close()
+        assert row[0] == "manual"
 
     def test_invalid_payload_empty_body(self, client):
         resp = client.post("/capture", json={})
@@ -228,3 +332,19 @@ class TestStartup:
         ).fetchall()
         conn.close()
         assert len(tables) == 1
+
+    def test_new_columns_exist(self, tmp_db, client):
+        """Migration 003 should add the enhanced metadata columns."""
+        conn = sqlite3.connect(tmp_db)
+        cols = conn.execute("PRAGMA table_info(applications)").fetchall()
+        conn.close()
+        col_names = [c[1] for c in cols]
+        assert "job_title" in col_names
+        assert "description" in col_names
+        assert "linkedin_job_id" in col_names
+        assert "work_arrangement" in col_names
+        assert "employment_type" in col_names
+        assert "seniority_level" in col_names
+        # Old column names should NOT exist
+        assert "role_title" not in col_names
+        assert "jd_text" not in col_names

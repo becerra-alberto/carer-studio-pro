@@ -44,7 +44,7 @@ def test_temp_db_isolation_insert(temp_db):
     temp_db.execute(
         """
         INSERT INTO applications (application_id, source, source_url, captured_at,
-                                  company, role_title, jd_text)
+                                  company, job_title, description)
         VALUES ('test-app-1', 'manual', 'https://example.com', '2024-01-01T00:00:00Z',
                 'Acme', 'Engineer', 'Job description')
         """

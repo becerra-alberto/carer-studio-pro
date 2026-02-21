@@ -187,7 +187,7 @@ def test_uuid_primary_keys(migrated_db):
     conn.execute(
         """
         INSERT INTO applications (application_id, source, source_url, captured_at,
-                                  company, role_title, jd_text)
+                                  company, job_title, description)
         VALUES (?, 'linkedin', 'https://linkedin.com/jobs/1', '2024-01-01T00:00:00Z',
                 'Acme', 'Engineer', 'Job description text')
         """,

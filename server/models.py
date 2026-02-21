@@ -17,6 +17,10 @@ class CaptureRequest(BaseModel):
     location: str = Field(default="")
     notes: str = Field(default="")
     captured_at: Optional[str] = Field(default=None)
+    linkedin_job_id: Optional[str] = Field(default=None)
+    work_arrangement: Optional[str] = Field(default=None)
+    employment_type: Optional[str] = Field(default=None)
+    seniority_level: Optional[str] = Field(default=None)
 
 
 class CaptureResponse(BaseModel):

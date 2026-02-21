@@ -8,7 +8,13 @@
 </head>
 <body>
   <div id="app">
-    <h1>Job Capture</h1>
+    <header id="panel-header">
+      <h1>Job Capture</h1>
+      <div id="header-actions">
+        <span id="server-status" class="server-indicator disconnected" title="Checking server..."></span>
+        <button id="btn-rescan" type="button" class="btn-icon" title="Rescan tabs">&#x21bb;</button>
+      </div>
+    </header>
 
     <!-- Scanning state -->
     <section id="state-scanning">
@@ -30,8 +36,11 @@
 
     <!-- Empty state: no LinkedIn tabs found -->
     <section id="state-empty" class="hidden">
-      <p class="status-msg">No LinkedIn job tabs found.</p>
-      <p class="hint">Open some LinkedIn job pages and try again, or use manual capture below.</p>
+      <div class="empty-state">
+        <p class="empty-icon">&#x1F50D;</p>
+        <p class="status-msg">No LinkedIn job tabs found.</p>
+        <p class="hint">Open LinkedIn job pages in your browser, then click the rescan button above.</p>
+      </div>
     </section>
 
     <!-- Sending state -->
@@ -43,7 +52,7 @@
     <section id="state-results" class="hidden">
       <p id="results-summary"></p>
       <ul id="results-list"></ul>
-      <button id="btn-done" type="button">Done</button>
+      <button id="btn-done" type="button">Scan Again</button>
     </section>
 
     <!-- Error state -->

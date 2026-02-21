@@ -1,5 +1,5 @@
 /**
- * Popup script for the Job App Asset Pipeline Chrome extension.
+ * Side panel script for the Job App Asset Pipeline Chrome extension.
  *
  * Multi-tab flow:
  * 1. On open, sends "scan-tabs" to service worker
@@ -71,6 +71,25 @@ function $(id: string): HTMLElement {
 }
 
 // ---------------------------------------------------------------------------
+// Server health check
+// ---------------------------------------------------------------------------
+
+async function checkServerHealth(): Promise<boolean> {
+  try {
+    const response = await fetch(`${getServerUrl()}/status`, { signal: AbortSignal.timeout(3000) });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+function updateServerStatus(connected: boolean): void {
+  const indicator = $("server-status");
+  indicator.className = `server-indicator ${connected ? "connected" : "disconnected"}`;
+  indicator.title = connected ? "Server connected" : "Server offline — start with: start_server";
+}
+
+// ---------------------------------------------------------------------------
 // Error messages
 // ---------------------------------------------------------------------------
 
@@ -105,8 +124,14 @@ async function getServerErrorMessage(response: Response): Promise<string> {
 async function scanTabs(): Promise<void> {
   showState("scanning");
 
+  // Check server health in parallel with tab scan
+  const healthCheck = checkServerHealth();
+
   try {
     const response = await chrome.runtime.sendMessage({ action: "scan-tabs" }) as ScanTabsResponse;
+
+    const serverOk = await healthCheck;
+    updateServerStatus(serverOk);
 
     if (!response || !response.results || response.results.length === 0) {
       showState("empty");
@@ -117,6 +142,8 @@ async function scanTabs(): Promise<void> {
     renderJobList(scanResults);
     showState("list");
   } catch {
+    const serverOk = await healthCheck;
+    updateServerStatus(serverOk);
     $("error-message").textContent = "Failed to scan tabs. Try closing and reopening the extension.";
     showState("error");
   }
@@ -151,6 +178,23 @@ function renderJobList(results: TabJobResult[]): void {
       company.classList.add("job-item-company");
       company.textContent = result.company ?? "(no company)";
       info.appendChild(company);
+
+      // Show metadata tags (location, work arrangement, employment type)
+      const meta = document.createElement("div");
+      meta.classList.add("job-item-meta");
+      const tags: string[] = [];
+      if (result.location) tags.push(result.location);
+      if (result.work_arrangement) tags.push(result.work_arrangement);
+      if (result.employment_type) tags.push(result.employment_type);
+      if (tags.length > 0) {
+        for (const tag of tags) {
+          const span = document.createElement("span");
+          span.classList.add("meta-tag");
+          span.textContent = tag;
+          meta.appendChild(span);
+        }
+      }
+      info.appendChild(meta);
 
       li.appendChild(info);
     } else {
@@ -244,6 +288,10 @@ async function handleSend(): Promise<void> {
         description: item.description,
         source_url: item.source_url,
         captured_at: item.captured_at,
+        linkedin_job_id: item.linkedin_job_id,
+        work_arrangement: item.work_arrangement,
+        employment_type: item.employment_type,
+        seniority_level: item.seniority_level,
       };
 
       const response = await fetch(url, {
@@ -375,6 +423,12 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-done").addEventListener("click", () => scanTabs());
   $("btn-retry").addEventListener("click", () => scanTabs());
   $("btn-manual-submit").addEventListener("click", handleManualSubmit);
+
+  // Rescan button
+  const rescanBtn = document.getElementById("btn-rescan");
+  if (rescanBtn) {
+    rescanBtn.addEventListener("click", () => scanTabs());
+  }
 
   // Manual fallback toggle
   $("manual-toggle").addEventListener("click", (e) => {

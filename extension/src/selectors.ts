@@ -4,6 +4,8 @@
  * All LinkedIn DOM selectors live here — they must never be hardcoded
  * elsewhere in the codebase. When LinkedIn changes its DOM, update
  * only this file.
+ *
+ * Validated against live LinkedIn DOM: 2026-02-21
  */
 
 // ---------------------------------------------------------------------------
@@ -14,9 +16,23 @@
 export const JOB_TITLE: string =
   ".job-details-jobs-unified-top-card__job-title h1";
 
+/** Fallback selectors for job title, tried in order if primary fails. */
+export const JOB_TITLE_FALLBACKS: string[] = [
+  ".job-details-jobs-unified-top-card__job-title",
+  ".jobs-unified-top-card__job-title",
+  "h1.t-24",
+  ".jobs-unified-top-card h1",
+];
+
 /** CSS selector for the company name element. */
 export const COMPANY_NAME: string =
   ".job-details-jobs-unified-top-card__company-name a";
+
+/** Fallback selectors for company name. */
+export const COMPANY_NAME_FALLBACKS: string[] = [
+  ".job-details-jobs-unified-top-card__company-name",
+  ".jobs-unified-top-card__company-name",
+];
 
 /** CSS selector for the job location element. */
 export const JOB_LOCATION: string =
@@ -24,6 +40,53 @@ export const JOB_LOCATION: string =
 
 /** CSS selector for the full job description body. */
 export const JD_BODY: string = ".jobs-description__content .jobs-box__html-content";
+
+/** Fallback selectors for job description. */
+export const JD_BODY_FALLBACKS: string[] = [
+  ".jobs-description__content",
+  ".jobs-description-content__text",
+  ".show-more-less-html__markup",
+];
+
+/**
+ * CSS selector for the primary description container (location + posted date + applicants).
+ * Used as fallback for metadata extraction.
+ */
+export const PRIMARY_DESCRIPTION_CONTAINER: string =
+  ".job-details-jobs-unified-top-card__primary-description-container";
+
+/**
+ * CSS selector for the job detail container that holds work arrangement and employment
+ * type buttons. Scoped to the job detail panel to avoid picking up sidebar filter buttons.
+ */
+export const JOB_INSIGHT_CONTAINER: string =
+  ".job-details-fit-level-preferences";
+
+/**
+ * Known work arrangement values that appear as button text
+ * in the job insight section of the top card.
+ */
+export const WORK_ARRANGEMENTS = ["Remote", "On-site", "Hybrid"] as const;
+export type WorkArrangement = typeof WORK_ARRANGEMENTS[number];
+
+/**
+ * Known employment type values that appear as button text
+ * in the job insight section of the top card.
+ */
+export const EMPLOYMENT_TYPES = [
+  "Full-time", "Part-time", "Contract", "Temporary",
+  "Internship", "Volunteer", "Other",
+] as const;
+export type EmploymentType = typeof EMPLOYMENT_TYPES[number];
+
+/**
+ * Known seniority level values.
+ */
+export const SENIORITY_LEVELS = [
+  "Internship", "Entry level", "Associate", "Mid-Senior level",
+  "Director", "Executive",
+] as const;
+export type SeniorityLevel = typeof SENIORITY_LEVELS[number];
 
 // ---------------------------------------------------------------------------
 // Server Configuration

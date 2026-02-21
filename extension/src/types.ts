@@ -2,6 +2,8 @@
  * Shared message protocol types for popup <-> service worker <-> content script.
  */
 
+import type { WorkArrangement, EmploymentType, SeniorityLevel } from "./selectors.js";
+
 /** Result of extracting job data from a single LinkedIn tab. */
 export interface TabJobResult {
   tabId: number;
@@ -13,6 +15,10 @@ export interface TabJobResult {
   description: string | null;
   source_url: string;
   captured_at: string;
+  linkedin_job_id: string | null;
+  work_arrangement: WorkArrangement | null;
+  employment_type: EmploymentType | null;
+  seniority_level: SeniorityLevel | null;
   error?: string;
 }
 

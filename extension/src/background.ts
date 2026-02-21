@@ -7,6 +7,7 @@
  */
 
 import type { TabJobResult, ScanTabsResponse } from "./types.js";
+import type { WorkArrangement, EmploymentType, SeniorityLevel } from "./selectors.js";
 
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
 
@@ -18,8 +19,31 @@ interface ExtractionResponse {
     description: string | null;
     source_url: string;
     captured_at: string;
+    linkedin_job_id: string | null;
+    work_arrangement: WorkArrangement | null;
+    employment_type: EmploymentType | null;
+    seniority_level: SeniorityLevel | null;
   };
   error?: string;
+}
+
+function makeFailedResult(tabId: number, tabUrl: string, status: TabJobResult["status"], error: string): TabJobResult {
+  return {
+    tabId,
+    tabUrl,
+    status,
+    job_title: null,
+    company: null,
+    location: null,
+    description: null,
+    source_url: tabUrl,
+    captured_at: new Date().toISOString(),
+    linkedin_job_id: null,
+    work_arrangement: null,
+    employment_type: null,
+    seniority_level: null,
+    error,
+  };
 }
 
 async function extractFromTab(tab: chrome.tabs.Tab): Promise<TabJobResult> {
@@ -30,18 +54,7 @@ async function extractFromTab(tab: chrome.tabs.Tab): Promise<TabJobResult> {
     const response = await chrome.tabs.sendMessage(tabId, { action: "extract-job" }) as ExtractionResponse;
 
     if (!response || !response.data) {
-      return {
-        tabId,
-        tabUrl,
-        status: "extraction-failed",
-        job_title: null,
-        company: null,
-        location: null,
-        description: null,
-        source_url: tabUrl,
-        captured_at: new Date().toISOString(),
-        error: "No response from content script.",
-      };
+      return makeFailedResult(tabId, tabUrl, "extraction-failed", "No response from content script.");
     }
 
     const { data } = response;
@@ -53,18 +66,7 @@ async function extractFromTab(tab: chrome.tabs.Tab): Promise<TabJobResult> {
       data.description === null;
 
     if (allNull) {
-      return {
-        tabId,
-        tabUrl,
-        status: "extraction-failed",
-        job_title: null,
-        company: null,
-        location: null,
-        description: null,
-        source_url: data.source_url,
-        captured_at: data.captured_at,
-        error: "Could not extract any job data. Refresh the tab and try again.",
-      };
+      return makeFailedResult(tabId, tabUrl, "extraction-failed", "Could not extract any job data. Refresh the tab and try again.");
     }
 
     return {
@@ -77,20 +79,13 @@ async function extractFromTab(tab: chrome.tabs.Tab): Promise<TabJobResult> {
       description: data.description,
       source_url: data.source_url,
       captured_at: data.captured_at,
+      linkedin_job_id: data.linkedin_job_id,
+      work_arrangement: data.work_arrangement,
+      employment_type: data.employment_type,
+      seniority_level: data.seniority_level,
     };
   } catch {
-    return {
-      tabId,
-      tabUrl,
-      status: "content-script-missing",
-      job_title: null,
-      company: null,
-      location: null,
-      description: null,
-      source_url: tabUrl,
-      captured_at: new Date().toISOString(),
-      error: "Content script not loaded. Refresh the page.",
-    };
+    return makeFailedResult(tabId, tabUrl, "content-script-missing", "Content script not loaded. Refresh the page.");
   }
 }
 

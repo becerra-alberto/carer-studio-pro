@@ -130,8 +130,9 @@ async def capture(payload: CaptureRequest) -> CaptureResponse:
         conn.execute(
             """
             INSERT INTO applications
-                (application_id, source, source_url, captured_at, company, role_title, location, jd_text, status, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'captured', ?)
+                (application_id, source, source_url, captured_at, company, job_title, location, description,
+                 linkedin_job_id, work_arrangement, employment_type, seniority_level, status, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'captured', ?)
             """,
             (
                 application_id,
@@ -142,6 +143,10 @@ async def capture(payload: CaptureRequest) -> CaptureResponse:
                 payload.job_title,
                 payload.location,
                 payload.description,
+                payload.linkedin_job_id,
+                payload.work_arrangement,
+                payload.employment_type,
+                payload.seniority_level,
                 payload.notes,
             ),
         )

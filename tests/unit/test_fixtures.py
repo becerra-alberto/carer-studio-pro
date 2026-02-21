@@ -50,7 +50,7 @@ class TestLinkedInMockHTML:
     def test_linkedin_mock_has_location_element(self):
         elements = self.soup.select(JOB_LOCATION)
         assert len(elements) == 1
-        assert elements[0].get_text(strip=True) == "San Francisco, CA (Remote)"
+        assert elements[0].get_text(strip=True) == "San Francisco, CA"
 
     def test_linkedin_mock_has_jd_body_element(self):
         elements = self.soup.select(JD_BODY)

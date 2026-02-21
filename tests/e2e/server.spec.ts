@@ -168,6 +168,52 @@ test.describe("Duplicate capture", () => {
 });
 
 // ---------------------------------------------------------------------------
+// POST /capture — enhanced metadata fields
+// ---------------------------------------------------------------------------
+
+test.describe("POST /capture — enhanced metadata", () => {
+  test("test_capture_with_all_metadata_fields", async ({ request }) => {
+    const payload = validPayload({
+      company: "Together AI",
+      job_title: "Software Engineer (ML Platform)",
+      description: "Build ML platform infrastructure.",
+      source_url: "https://www.linkedin.com/jobs/search/?currentJobId=4326286114",
+      location: "Amsterdam, North Holland, Netherlands",
+      linkedin_job_id: "4326286114",
+      work_arrangement: "On-site",
+      employment_type: "Full-time",
+      seniority_level: "Mid-Senior level",
+      captured_at: "2026-02-21T12:00:00Z",
+    });
+
+    const res = await request.post(`${BASE_URL}/capture`, { data: payload });
+    expect([200, 201]).toContain(res.status());
+    const body = await res.json();
+    expect(body.application_id).toMatch(UUID_V4_RE);
+    expect(body.status).toBe("captured");
+  });
+
+  test("test_capture_without_metadata_succeeds", async ({ request }) => {
+    // Minimal payload without any enhanced fields should still work
+    const res = await request.post(`${BASE_URL}/capture`, { data: validPayload() });
+    expect([200, 201]).toContain(res.status());
+    const body = await res.json();
+    expect(body.status).toBe("captured");
+  });
+
+  test("test_linkedin_source_auto_detected", async ({ request }) => {
+    const payload = validPayload({
+      source_url: "https://www.linkedin.com/jobs/view/12345",
+    });
+    const res = await request.post(`${BASE_URL}/capture`, { data: payload });
+    expect([200, 201]).toContain(res.status());
+    // Source detection is server-side; we verify the endpoint accepts it
+    const body = await res.json();
+    expect(body.status).toBe("captured");
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Non-default port
 // ---------------------------------------------------------------------------
 
