@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Optional
+from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
@@ -37,3 +37,33 @@ class StatusResponse(BaseModel):
     db_connected: bool
     migrations_applied: int
     uptime_seconds: float
+
+
+class AnalyzeRequest(BaseModel):
+    """Request body for POST /analyze."""
+
+    application_id: str = Field(..., min_length=1)
+
+
+class ApplicationAnalysisResponse(BaseModel):
+    """Full analysis record returned by POST /analyze and GET /analysis/{id}."""
+
+    application_id: str
+    role_archetype: str
+    seniority_level: str
+    status: str
+    rubric: dict[str, Any]
+    must_haves: list[str]
+    nice_to_haves: list[str]
+    keywords: list[str]
+    company_context: str
+    role_summary: str
+    analysis_version: str
+    created_at: str
+    updated_at: str
+
+
+class ErrorResponse(BaseModel):
+    """Standard error detail wrapper."""
+
+    detail: str
