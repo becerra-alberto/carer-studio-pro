@@ -25,6 +25,13 @@ def _env_int(key: str, default: int) -> int:
     return int(val)
 
 
+def _env_float(key: str, default: float) -> float:
+    val = os.environ.get(key, "").strip()
+    if not val:
+        return default
+    return float(val)
+
+
 @dataclass(frozen=True)
 class Settings:
     """Centralised application settings backed by environment variables."""
@@ -34,6 +41,29 @@ class Settings:
     server_port: int = field(default_factory=lambda: _env_int("CARER_SERVER_PORT", 8099))
     log_level: str = field(default_factory=lambda: _env("CARER_LOG_LEVEL", "INFO"))
     debug: bool = field(default_factory=lambda: _env_bool("CARER_DEBUG", False))
+
+    # Lint thresholds
+    keyword_coverage_threshold: float = field(
+        default_factory=lambda: _env_float("CARER_KEYWORD_COVERAGE_THRESHOLD", 0.70)
+    )
+    quantification_rate_threshold: float = field(
+        default_factory=lambda: _env_float("CARER_QUANTIFICATION_RATE_THRESHOLD", 0.50)
+    )
+    max_resume_pages: int = field(
+        default_factory=lambda: _env_int("CARER_MAX_RESUME_PAGES", 2)
+    )
+    max_cover_letter_pages: int = field(
+        default_factory=lambda: _env_int("CARER_MAX_COVER_LETTER_PAGES", 1)
+    )
+    readability_max_grade: float = field(
+        default_factory=lambda: _env_float("CARER_READABILITY_MAX_GRADE", 14.0)
+    )
+    lint_max_bullet_words: int = field(
+        default_factory=lambda: _env_int("CARER_LINT_MAX_BULLET_WORDS", 25)
+    )
+    lint_words_per_page: int = field(
+        default_factory=lambda: _env_int("CARER_LINT_WORDS_PER_PAGE", 300)
+    )
 
     @property
     def db_path_resolved(self) -> Path:
