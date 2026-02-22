@@ -80,7 +80,8 @@ RUN_ID=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin
 
 # Wire the chrome-devtools MCP server to the new session's CDP URL
 mcp-run sync-mcp --ext /Users/developer/Tools/Carer-Studio-Pro/extension
-# then run /mcp in Claude Code to reconnect the MCP server
+# sync-mcp only updates ~/.mcp.json — it cannot reconnect the live MCP connection.
+# Tell the USER to run /mcp (Claude Code built-in, unrelated to mcp-run) to reconnect.
 ```
 
 - Loads the unpacked extension from `/extension`
