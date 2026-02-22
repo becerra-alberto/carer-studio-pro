@@ -64,7 +64,7 @@ def analyze_jd(
 
     if not description or not description.strip():
         raise ValueError(
-            f"Application {application_id!r} has a NULL or empty description; cannot analyze."
+            f"Application {application_id!r} has no job description; cannot analyze."
         )
     if not company or not company.strip():
         raise ValueError(
@@ -104,7 +104,18 @@ def analyze_jd(
         f"{prompt_hash}:{MODEL_IDENTIFIER}".encode("utf-8")
     ).hexdigest()
 
-    # --- Step 6: Write to DB ---
+    # --- Step 6: Check for existing analysis (idempotency guard) ---
+    existing = conn.execute(
+        "SELECT 1 FROM application_analysis WHERE application_id = ?",
+        (application_id,),
+    ).fetchone()
+    if existing is not None:
+        raise ValueError(
+            f"Analysis already exists for application {application_id!r}. "
+            f"Delete the existing record before re-analyzing."
+        )
+
+    # --- Step 7: Write to DB ---
     now = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
     conn.execute(
