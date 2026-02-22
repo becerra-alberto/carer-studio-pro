@@ -209,6 +209,377 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def generate_assets(argv: list[str] | None = None) -> None:
+    """Run the full generation pipeline for a captured application.
+
+    Invokes the complete end-to-end generation pipeline (Modules C–F):
+    retrieve atoms → compose resume + cover letter → lint → render PDFs → deliver.
+    On success, prints the delivery directory path to stdout.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+    from pipeline.llm import LLMInvocationError
+
+    parser = argparse.ArgumentParser(
+        prog="generate-assets",
+        description="Run the full generation pipeline for a captured application "
+        "and deliver tailored resume and cover letter PDFs.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--application_id",
+        required=True,
+        help="UUID of the captured application to generate assets for.",
+    )
+    parser.add_argument(
+        "--skip-hitl",
+        action="store_true",
+        default=False,
+        help="Non-interactive mode. Auto-confirms all HITL gates.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.generate import run_generation_pipeline
+
+        try:
+            result = run_generation_pipeline(
+                conn,
+                args.application_id,
+                skip_hitl=args.skip_hitl,
+                claude_cli=None,
+            )
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+        except LLMInvocationError as e:
+            print(f"Error: Generation failed: {e}", file=sys.stderr)
+            sys.exit(1)
+        except Exception as e:
+            print(f"Error: Generation failed: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        if result.get("status") == "aborted":
+            print("Generation aborted by user.", file=sys.stderr)
+            sys.exit(1)
+
+        delivery_dir = result.get("delivery_directory")
+        if delivery_dir:
+            print(delivery_dir)
+        else:
+            print(f"Error: Generation completed but no delivery directory returned.", file=sys.stderr)
+            sys.exit(1)
+    finally:
+        conn.close()
+
+
+def list_runs(argv: list[str] | None = None) -> None:
+    """List past generation runs, with optional filters.
+
+    Queries the runs table and prints a formatted table to stdout.
+    Supports filtering by status and application_id, and a --limit flag.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="list-runs",
+        description="List past generation runs with optional filters.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--status",
+        default=None,
+        choices=["in_progress", "success", "failed", "aborted"],
+        help="Filter by run status.",
+    )
+    parser.add_argument(
+        "--application_id",
+        default=None,
+        help="Filter by application UUID.",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=20,
+        help="Maximum number of rows to return (default: 20).",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        conditions: list[str] = []
+        params: list[object] = []
+
+        if args.status:
+            conditions.append("r.status = ?")
+            params.append(args.status)
+        if args.application_id:
+            conditions.append("r.application_id = ?")
+            params.append(args.application_id)
+
+        where_clause = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+
+        # started_at may or may not exist depending on migration; fall back gracefully
+        sql = f"""
+            SELECT
+                r.run_id,
+                r.status,
+                a.company,
+                a.job_title,
+                r.started_at
+            FROM runs r
+            JOIN applications a ON a.application_id = r.application_id
+            {where_clause}
+            ORDER BY r.started_at DESC
+            LIMIT ?
+        """
+        params.append(args.limit)
+
+        rows = conn.execute(sql, params).fetchall()
+
+        if not rows:
+            print("No runs found.")
+            return
+
+        # Print formatted table
+        col_widths = (13, 9, 14, 18, 19)
+        headers = ("Run ID", "Status", "Company", "Role", "Started")
+        sep = " ".join("-" * w for w in col_widths)
+
+        header_line = "  ".join(h.ljust(col_widths[i]) for i, h in enumerate(headers))
+        print(header_line)
+        print(sep)
+
+        for row in rows:
+            run_id, status, company, role, started_at = row
+            # Truncate run_id to first 13 chars for readability
+            run_id_display = (run_id or "")[:col_widths[0]]
+            status_display = (status or "")[:col_widths[1]]
+            company_display = (company or "")[:col_widths[2]]
+            role_display = (role or "")[:col_widths[3]]
+            # Format ISO timestamp to YYYY-MM-DD HH:MM:SS
+            if started_at:
+                # Remove timezone offset / fractional seconds for display
+                started_display = started_at[:19].replace("T", " ")
+            else:
+                started_display = ""
+            started_display = started_display[:col_widths[4]]
+
+            line = "  ".join([
+                run_id_display.ljust(col_widths[0]),
+                status_display.ljust(col_widths[1]),
+                company_display.ljust(col_widths[2]),
+                role_display.ljust(col_widths[3]),
+                started_display.ljust(col_widths[4]),
+            ])
+            print(line)
+    finally:
+        conn.close()
+
+
+def show_run(argv: list[str] | None = None) -> None:
+    """Display full details for a specific generation run.
+
+    Queries the runs table joined with applications, run_selections, and
+    run_outputs, then prints a detailed summary to stdout.
+    """
+    import json
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="show-run",
+        description="Display full details for a specific generation run.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--run_id",
+        required=True,
+        help="UUID of the run to display.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        row = conn.execute(
+            """
+            SELECT
+                r.run_id,
+                r.status,
+                a.company,
+                a.job_title,
+                r.started_at,
+                r.ended_at,
+                r.timing_breakdown,
+                r.prompt_versions,
+                r.failure_reason
+            FROM runs r
+            JOIN applications a ON a.application_id = r.application_id
+            WHERE r.run_id = ?
+            """,
+            (args.run_id,),
+        ).fetchone()
+
+        if row is None:
+            print(f"Run not found: {args.run_id}", file=sys.stderr)
+            sys.exit(1)
+
+        (
+            run_id,
+            status,
+            company,
+            job_title,
+            started_at,
+            ended_at,
+            timing_breakdown_raw,
+            prompt_versions_raw,
+            failure_reason,
+        ) = row
+
+        # Parse JSON columns
+        timing: dict = {}
+        if timing_breakdown_raw:
+            try:
+                timing = json.loads(timing_breakdown_raw)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        prompt_versions: dict = {}
+        if prompt_versions_raw:
+            try:
+                prompt_versions = json.loads(prompt_versions_raw)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        # Count selected atoms (try both table name variants)
+        atom_count = 0
+        for table in ("run_selections", "run_selection"):
+            try:
+                result = conn.execute(
+                    f"SELECT COUNT(*) FROM {table} WHERE run_id = ?",
+                    (run_id,),
+                ).fetchone()
+                atom_count = result[0] if result else 0
+                break
+            except Exception:
+                continue
+
+        # Get delivery directory from run_outputs
+        delivery_dir = None
+        try:
+            out_row = conn.execute(
+                "SELECT delivery_directory FROM run_outputs WHERE run_id = ?",
+                (run_id,),
+            ).fetchone()
+            if out_row:
+                delivery_dir = out_row[0]
+        except Exception:
+            pass
+
+        # Format timestamps for display
+        def _fmt_ts(ts: str | None) -> str:
+            if not ts:
+                return "—"
+            return ts[:19].replace("T", " ")
+
+        started_display = _fmt_ts(started_at)
+        ended_display = _fmt_ts(ended_at)
+
+        # Print full run detail
+        print(f"=== Run: {run_id} ===")
+        print(f"Status:       {status}")
+        print(f"Application:  {job_title} at {company}")
+        print(f"Started:      {started_display}")
+        print(f"Ended:        {ended_display}")
+        print()
+        print(f"Atoms selected:  {atom_count}")
+        if delivery_dir:
+            print(f"Delivery dir:    {delivery_dir}")
+
+        # Timing breakdown
+        timing_labels = [
+            ("retrieval_ms", "Retrieval"),
+            ("composition_resume_ms", "Resume composition"),
+            ("composition_cover_letter_ms", "CL composition"),
+            ("lint_ms", "Lint"),
+            ("render_ms", "Render"),
+            ("delivery_ms", "Delivery"),
+            ("total_ms", "Total"),
+        ]
+        if timing:
+            print()
+            print("Timing:")
+            for key, label in timing_labels:
+                if key in timing:
+                    print(f"  {label + ':':28s} {timing[key]} ms")
+
+        # Prompt versions
+        if prompt_versions:
+            print()
+            print("Prompt versions:")
+            for prompt_file, version_hash in prompt_versions.items():
+                print(f"  {prompt_file + ':':36s} {version_hash}")
+
+        # Failure reason (for failed runs)
+        if status == "failed" and failure_reason:
+            print()
+            print(f"Failure reason: {failure_reason}")
+
+        # Aborted stage info
+        if status == "aborted":
+            print()
+            print("Run was aborted by user.")
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
