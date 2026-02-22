@@ -3,6 +3,10 @@
 Performs deterministic token replacement and repeating block expansion,
 producing fully populated HTML strings ready for PDF conversion.
 
+Also provides ``render_pdf()`` for converting populated HTML to PDF via
+Playwright headless Chromium (requires the ``playwright`` package and a
+Chromium browser binary installed via ``playwright install chromium``).
+
 No template engine dependencies — pure Python string manipulation with
 HTML escaping for injection safety.
 """
@@ -14,7 +18,27 @@ import re
 from pathlib import Path
 from typing import Any
 
+from pipeline.config import Settings
+
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates"
+
+# ---------------------------------------------------------------------------
+# Playwright lazy import — None when not installed
+# ---------------------------------------------------------------------------
+
+try:
+    from playwright.sync_api import sync_playwright as _sync_playwright_fn
+except ImportError:  # pragma: no cover
+    _sync_playwright_fn = None  # type: ignore[assignment]
+
+
+# ---------------------------------------------------------------------------
+# Public exception
+# ---------------------------------------------------------------------------
+
+
+class RendererError(Exception):
+    """Raised when PDF rendering fails."""
 
 
 def _escape(value: Any) -> str:
@@ -300,3 +324,70 @@ def populate_template(template_name: str, data_dict: dict) -> str:
         return _replace_tokens(
             html_content, {k: str(v) for k, v in data_dict.items()}
         )
+
+
+def render_pdf(
+    html_content: str | None,
+    output_path: str | Path,
+    settings: Settings | None = None,
+) -> str:
+    """Render an HTML string to a PDF file using Playwright headless Chromium.
+
+    Uses US Letter format (8.5 × 11 in) with configurable margins.  Requires
+    the ``playwright`` Python package and a Chromium binary installed via
+    ``playwright install chromium``.
+
+    Args:
+        html_content: Fully populated HTML string to render.
+        output_path: Destination path for the output PDF file.
+        settings: Optional ``Settings`` instance for margin configuration.
+            Margins default to ``"0.75in"`` on all sides.
+
+    Returns:
+        Absolute path of the written PDF file as a ``str``.
+
+    Raises:
+        RendererError: If *html_content* is empty or ``None``, if Playwright
+            is not installed, or if Chromium PDF generation fails.
+    """
+    if not html_content:
+        raise RendererError("HTML content is empty or None; cannot render PDF")
+
+    if settings is None:
+        settings = Settings()
+
+    output_path = Path(output_path)
+
+    if _sync_playwright_fn is None:
+        raise RendererError(
+            "Playwright is not installed. Run: playwright install chromium"
+        )
+
+    margin = {
+        "top": getattr(settings, "render_margin_top", "0.75in"),
+        "right": getattr(settings, "render_margin_right", "0.75in"),
+        "bottom": getattr(settings, "render_margin_bottom", "0.75in"),
+        "left": getattr(settings, "render_margin_left", "0.75in"),
+    }
+
+    try:
+        with _sync_playwright_fn() as p:
+            browser = p.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                page.set_content(html_content, wait_until="load")
+                page.pdf(
+                    path=str(output_path),
+                    format="Letter",
+                    margin=margin,
+                    display_header_footer=False,
+                    print_background=True,
+                )
+            finally:
+                browser.close()
+    except RendererError:
+        raise
+    except Exception as exc:
+        raise RendererError(f"PDF rendering failed: {exc}") from exc
+
+    return str(output_path.resolve())

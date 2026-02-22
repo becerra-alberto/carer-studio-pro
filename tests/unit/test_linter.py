@@ -550,3 +550,210 @@ def test_fixture_resume_lints_deterministically():
     result2 = lint_outputs(resume, cover_letter, analysis)
 
     assert result1.model_dump() == result2.model_dump()
+
+
+# ---------------------------------------------------------------------------
+# Story 5.6 — Edge case and boundary tests
+# ---------------------------------------------------------------------------
+
+
+def test_keyword_coverage_at_exact_threshold_passes():
+    """7/10 keywords at 70% threshold → at-threshold is a PASS (not strictly less than)."""
+    keywords = [f"kw{i}" for i in range(10)]  # kw0 through kw9
+    covered = keywords[:7]  # 7 of 10 = 70.0%
+    summary_text = " ".join(covered) + " engineer."
+    resume = _minimal_resume(summary={"text": summary_text, "atom_ids": [_uuid()]})
+    analysis = _make_analysis(keywords=keywords)
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    # coverage < threshold: 0.70 < 0.70 is False → no keyword coverage failure
+    assert result.scores.keyword_coverage == pytest.approx(0.70)
+    assert not any("keyword coverage" in f.lower() for f in result.failures)
+
+
+def test_keyword_coverage_one_below_threshold_fails():
+    """69/100 keywords → 69% < 70% threshold → fails (boundary minus-one test)."""
+    keywords = [f"kw{i:03d}" for i in range(100)]  # 100 unique keywords
+    covered = keywords[:69]  # 69 of 100 = 69.0%
+    summary_text = " ".join(covered) + " engineer."
+    resume = _minimal_resume(summary={"text": summary_text, "atom_ids": [_uuid()]})
+    analysis = _make_analysis(keywords=keywords)
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert result.pass_ is False
+    assert result.scores.keyword_coverage == pytest.approx(0.69)
+    assert any("keyword coverage" in f.lower() for f in result.failures)
+
+
+def test_combined_failures_all_independent():
+    """Resume failing keyword coverage, quantification, AND bullet length simultaneously.
+
+    Asserts at least 3 distinct failure entries, one for each check.
+    """
+    # 10 keywords, only 6 in resume → 60% < 70% → keyword failure
+    keywords = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta",
+                "theta", "iota", "kappa", "lambda"]
+    summary_text = "alpha beta gamma delta epsilon zeta developer."  # 6 keywords
+
+    # 3 quantified + 6 short + 1 long = 10 bullets; 3/10 = 30% < 50% → quant failure
+    quantified = [
+        _make_bullet("Improved system performance by 30% through optimization."),
+        _make_bullet("Reduced infrastructure cost by $500K annually."),
+        _make_bullet("Grew engineering team to 15 people in 2 years."),
+    ]
+    non_quantified_short = [
+        _make_bullet("Led engineering design reviews with stakeholders."),
+        _make_bullet("Managed technical roadmap across multiple teams."),
+        _make_bullet("Architected microservices migration strategy."),
+        _make_bullet("Drove adoption of engineering best practices."),
+        _make_bullet("Mentored junior developers on technical skills."),
+        _make_bullet("Collaborated with product teams on planning."),
+    ]
+    # One bullet with 35 words > 25 word limit → bullet length failure
+    long_bullet = _make_bullet(" ".join(["word"] * 35))
+
+    exp = _make_experience(quantified + non_quantified_short + [long_bullet])
+    resume = _minimal_resume(
+        summary={"text": summary_text, "atom_ids": [_uuid()]},
+        experiences=[exp],
+    )
+    analysis = _make_analysis(keywords=keywords)
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert result.pass_ is False
+    assert len(result.failures) >= 3
+    assert any("keyword coverage" in f.lower() for f in result.failures)
+    assert any("quantification rate" in f.lower() for f in result.failures)
+    assert any("exceeds" in f and "words" in f for f in result.failures)
+
+
+def test_empty_experience_section_completeness():
+    """Resume with experience: [] → section completeness failure for experience (AC3)."""
+    resume = _minimal_resume(experiences=[])
+    analysis = _make_analysis(keywords=["Python"])
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert result.pass_ is False
+    assert any("experience" in f.lower() for f in result.failures)
+
+
+def test_empty_skills_section_completeness():
+    """Resume with skills.categories: [] → section completeness failure for skills (AC3)."""
+    resume = _minimal_resume(
+        skills={"atom_ids": [_uuid()], "categories": []}
+    )
+    analysis = _make_analysis(keywords=["Python"])
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert result.pass_ is False
+    assert any("skills" in f.lower() for f in result.failures)
+
+
+def test_quantification_rate_zero_bullets():
+    """Resume with zero experience bullets → no division-by-zero crash (AC3)."""
+    resume = _minimal_resume(experiences=[])
+    analysis = _make_analysis(keywords=["Python"])
+
+    # Must not raise any exception
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    # quantification_rate is a valid float in [0, 1] regardless of value
+    assert isinstance(result.scores.quantification_rate, float)
+    assert 0.0 <= result.scores.quantification_rate <= 1.0
+
+
+def test_repetition_normalized_whitespace():
+    """Extra internal whitespace normalised via .split() → same 5-gram detected (AC4)."""
+    # "led the team to deliver" in both bullets, second has multiple spaces
+    bullets = [
+        _make_bullet("led the team to deliver excellent results across the org."),
+        _make_bullet("also led  the  team  to  deliver  outstanding outcomes here."),
+    ]
+    exp = _make_experience(bullets)
+    resume = _minimal_resume(experiences=[exp])
+    analysis = _make_analysis(keywords=["team"])
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    # .split() normalises whitespace → "led the team to deliver" 5-gram repeats
+    assert result.scores.repetition_count >= 1
+    assert any("led the team to deliver" in w for w in result.warnings)
+
+
+def test_repetition_case_insensitive():
+    """Same phrase with different capitalisation → repetition detected (linter lowercases)."""
+    bullets = [
+        _make_bullet("Led the team to deliver results globally."),
+        _make_bullet("also led the team to deliver great value here."),
+    ]
+    exp = _make_experience(bullets)
+    resume = _minimal_resume(experiences=[exp])
+    analysis = _make_analysis(keywords=["team"])
+
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert result.scores.repetition_count >= 1
+    assert any("led the team to deliver" in w for w in result.warnings)
+
+
+def test_lint_with_unicode_text():
+    """Resume with accented and CJK characters → no crash, all checks complete."""
+    unicode_summary = "Développeur expert avec compétences en réseaux et systèmes distribués."
+    bullets = [
+        _make_bullet("Amélioré les systèmes de performance par 30%."),
+        _make_bullet("Dirigé une équipe de développeurs expérimentés."),
+    ]
+    exp = _make_experience(bullets)
+    resume = _minimal_resume(
+        summary={"text": unicode_summary, "atom_ids": [_uuid()]},
+        experiences=[exp],
+    )
+    analysis = _make_analysis(keywords=["systèmes", "développeur"])
+
+    # Must not raise any exception
+    result = lint_outputs(resume, _minimal_cover_letter(), analysis)
+
+    assert isinstance(result.pass_, bool)
+    assert isinstance(result.scores.keyword_coverage, float)
+    assert isinstance(result.scores.readability_grade, float)
+
+
+def test_readability_with_very_short_text():
+    """Cover letter with 5-word body → readability grade computed without crash."""
+    short_text = "Hello world this is short"  # 5 words, no terminal punctuation
+    cover_letter = _minimal_cover_letter(
+        body_paragraphs=[
+            {"text": short_text, "atom_ids": [_uuid()]},
+            {"text": short_text, "atom_ids": [_uuid()]},
+        ]
+    )
+    resume = _minimal_resume()
+    analysis = _make_analysis(keywords=["Python"])
+
+    result = lint_outputs(resume, cover_letter, analysis)
+
+    assert isinstance(result.scores.readability_grade, float)
+    assert result.scores.readability_grade >= 0.0
+
+
+def test_readability_with_single_sentence():
+    """Cover letter with a single sentence body → grade computed without error."""
+    single_sentence = "I built scalable cloud systems and led engineering teams to great success."
+    cover_letter = _minimal_cover_letter(
+        body_paragraphs=[
+            {"text": single_sentence, "atom_ids": [_uuid()]},
+            {"text": single_sentence, "atom_ids": [_uuid()]},
+        ]
+    )
+    resume = _minimal_resume()
+    analysis = _make_analysis(keywords=["Python"])
+
+    result = lint_outputs(resume, cover_letter, analysis)
+
+    assert isinstance(result.scores.readability_grade, float)
+    assert result.scores.readability_grade >= 0.0
