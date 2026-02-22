@@ -13,6 +13,9 @@ import datetime
 import json
 import sqlite3
 import sys
+import tempfile
+import webbrowser
+from pathlib import Path
 from enum import StrEnum
 from typing import Any, TextIO
 
@@ -258,5 +261,258 @@ def _persist_json_field(
     conn.execute(
         f"UPDATE application_analysis SET {field}=?, updated_at=? WHERE application_id=?",
         (json.dumps(value), now, application_id),
+    )
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Gate C: Generation Review
+# ---------------------------------------------------------------------------
+
+
+def display_generation_review(
+    lint_result: Any,
+    analysis: dict[str, Any],
+    selection: list[dict[str, Any]],
+    run: dict[str, Any],
+    resume_json: dict[str, Any],
+    cover_letter_json: dict[str, Any],
+    *,
+    conn: sqlite3.Connection,
+    settings: Any = None,
+    skip_hitl: bool = False,
+    input_fn: TextIO | None = None,
+    output_fn: TextIO | None = None,
+) -> str:
+    """Gate C: Display generation review for human approval before rendering.
+
+    Displays lint scores, coverage statistics, and generation warnings so
+    the operator can preview the HTML output, decide to render and save, or abort.
+
+    Args:
+        lint_result: LintResult from pipeline.linter with pass/fail status and scores.
+        analysis: application_analysis dict (provides must_haves, keywords).
+        selection: List of run_selection row dicts (provides keywords_covered per atom).
+        run: runs record dict (provides run_id and application_id for DB lookups).
+        resume_json: Composed resume JSON dict (for HTML preview).
+        cover_letter_json: Composed cover letter JSON dict (for HTML preview).
+        conn: SQLite connection for DB reads/writes.
+        settings: Optional Settings instance; defaults to Settings() if None.
+        skip_hitl: When True, auto-renders on lint pass or returns 'fail' on failure.
+        input_fn: Input stream (default: sys.stdin). For testing.
+        output_fn: Output stream (default: sys.stdout). For testing.
+
+    Returns:
+        "render" to proceed to rendering, "abort" if user aborted, "fail" if
+        skip_hitl=True and lint failed.
+    """
+    from pipeline.config import Settings as _Settings
+
+    if settings is None:
+        settings = _Settings()
+
+    inp = input_fn or sys.stdin
+    out = output_fn or sys.stdout
+    run_id: str = run.get("run_id", "")
+
+    if skip_hitl:
+        if lint_result.pass_:
+            return "render"
+        return "fail"
+
+    while True:
+        _render_gate_c(lint_result, analysis, selection, run, settings, conn, out)
+
+        line = inp.readline()
+        if not line:
+            _abort_run(conn, run_id)
+            return "abort"
+
+        choice = line.strip().lower()
+
+        if choice == "p":
+            _preview_html(resume_json, out)
+            # Loop back to re-display the prompt
+
+        elif choice == "r":
+            if not lint_result.pass_:
+                _log_override(conn, run_id, lint_result.failures)
+            return "render"
+
+        elif choice == "a":
+            _abort_run(conn, run_id)
+            return "abort"
+
+        else:
+            out.write(
+                f"Invalid choice {choice!r}. Enter P to preview, R to render, or A to abort.\n"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Gate C display renderer
+# ---------------------------------------------------------------------------
+
+
+def _render_gate_c(
+    lint_result: Any,
+    analysis: dict[str, Any],
+    selection: list[dict[str, Any]],
+    run: dict[str, Any],
+    settings: Any,
+    conn: sqlite3.Connection,
+    out: TextIO,
+) -> None:
+    """Render Gate C review in PRD-specified terminal format."""
+    application_id = run.get("application_id", "")
+    row = conn.execute(
+        "SELECT company, job_title FROM applications WHERE application_id = ?",
+        (application_id,),
+    ).fetchone()
+    company = row[0] if row else "Unknown Company"
+    role_title = row[1] if row else "Unknown Role"
+
+    scores = lint_result.scores
+    kw_pct = round(scores.keyword_coverage * 100)
+    kw_threshold_pct = round(settings.keyword_coverage_threshold * 100)
+    bullets_pct = round(scores.quantification_rate * 100)
+    bullets_threshold_pct = round(settings.quantification_rate_threshold * 100)
+    resume_pages = scores.estimated_resume_pages
+    cl_pages = scores.estimated_cover_letter_pages
+    grade = round(scores.readability_grade, 1)
+
+    lint_status = "PASS" if lint_result.pass_ else "FAIL"
+
+    must_haves = analysis.get("must_haves", [])
+    covered, uncovered = _compute_must_have_coverage(must_haves, selection)
+
+    lines: list[str] = [
+        f"=== Generation Review: {role_title} at {company} ===",
+        "",
+        f"Lint:     {lint_status}",
+        f"Keywords: {kw_pct}% ({kw_threshold_pct}% required)",
+        f"Bullets: {bullets_pct}% quantified ({bullets_threshold_pct}% required)",
+        f"Length: Resume ~{resume_pages} pages  /  Cover letter ~{cl_pages} pages",
+        f"Grade: {grade}",
+    ]
+
+    if lint_result.warnings:
+        lines.append("")
+        for w in lint_result.warnings:
+            lines.append(f"Warning: {w}")
+
+    if lint_result.failures:
+        lines.append("")
+        for f in lint_result.failures:
+            lines.append(f"FAIL: {f}")
+
+    if lint_result.fix_suggestions:
+        for suggestion in lint_result.fix_suggestions:
+            lines.append(
+                f"  Fix [{suggestion.location}]: {suggestion.issue} -> {suggestion.suggestion}"
+            )
+
+    lines.append("")
+    lines.append(f"Atoms used:       {len(selection)}")
+    lines.append(f"Must-haves:       {len(covered)}/{len(must_haves)} covered")
+
+    if uncovered:
+        lines.append(f"Uncovered:        {', '.join(uncovered)}")
+    else:
+        lines.append("Uncovered:        none")
+
+    lines.append("")
+
+    out.write("\n".join(lines) + "\n")
+    out.write("[P]review HTML  [R]ender and save  [A]bort > ")
+    if hasattr(out, "flush"):
+        out.flush()
+
+
+# ---------------------------------------------------------------------------
+# Gate C helpers
+# ---------------------------------------------------------------------------
+
+
+def _compute_must_have_coverage(
+    must_haves: list[str],
+    selection: list[dict[str, Any]],
+) -> tuple[list[str], list[str]]:
+    """Return (covered, uncovered) lists based on keywords_covered across selection."""
+    all_covered_keywords: list[str] = []
+    for row in selection:
+        kw_covered = row.get("keywords_covered", [])
+        if isinstance(kw_covered, str):
+            kw_covered = json.loads(kw_covered)
+        all_covered_keywords.extend(kw_covered)
+
+    covered: list[str] = []
+    uncovered: list[str] = []
+    for mh in must_haves:
+        mh_lower = mh.lower()
+        is_covered = any(
+            mh_lower in kw.lower() or kw.lower() in mh_lower
+            for kw in all_covered_keywords
+        )
+        if is_covered:
+            covered.append(mh)
+        else:
+            uncovered.append(mh)
+
+    return covered, uncovered
+
+
+def _preview_html(resume_json: dict[str, Any], out: TextIO) -> None:
+    """Generate resume HTML preview, write to temp file, open in default browser."""
+    from pipeline.renderer import populate_template
+
+    html_content = populate_template("resume_v1.html", resume_json)
+
+    with tempfile.NamedTemporaryFile(
+        mode="w", suffix=".html", delete=False, encoding="utf-8"
+    ) as tmp:
+        tmp.write(html_content)
+        tmp_path = tmp.name
+
+    webbrowser.open(Path(tmp_path).as_uri())
+
+
+def _abort_run(conn: sqlite3.Connection, run_id: str) -> None:
+    """Update runs.status to 'aborted' and set ended_at to current UTC time."""
+    if not run_id:
+        return
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    conn.execute(
+        "UPDATE runs SET status='aborted', ended_at=? WHERE run_id=?",
+        (now, run_id),
+    )
+    conn.commit()
+
+
+def _log_override(
+    conn: sqlite3.Connection,
+    run_id: str,
+    failures: list[str],
+) -> None:
+    """Append a gate_c override entry to runs.hitl_overrides."""
+    if not run_id:
+        return
+    row = conn.execute(
+        "SELECT hitl_overrides FROM runs WHERE run_id=?",
+        (run_id,),
+    ).fetchone()
+    if row is None:
+        return
+
+    overrides: dict[str, Any] = json.loads(row[0] or "{}")
+    overrides["gate_c"] = {
+        "gate": "gate_c",
+        "action": "override_lint_failure",
+        "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "overridden_failures": list(failures),
+    }
+    conn.execute(
+        "UPDATE runs SET hitl_overrides=? WHERE run_id=?",
+        (json.dumps(overrides), run_id),
     )
     conn.commit()

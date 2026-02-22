@@ -1,8 +1,9 @@
-"""Unit tests for pipeline.hitl — Gate A HITL display and interaction.
+"""Unit tests for pipeline.hitl — Gate A and Gate C HITL display and interaction.
 
 Covers: display section ordering, edit-rubric persist-and-revalidate flow,
 EOF/graceful-exit handling, skip_hitl auto-confirm, confirm/abort flows,
-invalid input re-prompting, and HITLResult enum values.
+invalid input re-prompting, HITLResult enum values, and Gate C generation
+review display, actions, skip-hitl behavior, and override logging.
 """
 
 from __future__ import annotations
@@ -12,11 +13,13 @@ import json
 import pathlib
 import sqlite3
 import uuid
+from unittest.mock import patch
 
 import pytest
 
-from pipeline.hitl import HITLResult, display_analysis
+from pipeline.hitl import HITLResult, display_analysis, display_generation_review
 from pipeline.db.migrator import get_connection, run_migrations
+from pipeline.models.lint import FixSuggestion, LintResult, LintScores
 
 MIGRATIONS_DIR = pathlib.Path(__file__).resolve().parent.parent.parent / "db" / "migrations"
 
@@ -550,3 +553,376 @@ class TestHITLEOF:
         # After edit flow gets EOF for field name, it returns to main loop
         # which then hits EOF -> ABORTED
         assert result == HITLResult.ABORTED
+
+
+# ---------------------------------------------------------------------------
+# Gate C helpers
+# ---------------------------------------------------------------------------
+
+
+def _make_run(
+    conn: sqlite3.Connection,
+    application_id: str,
+    run_id: str | None = None,
+) -> dict:
+    """Insert a run record in 'in_progress' state and return its dict."""
+    rid = run_id or str(uuid.uuid4())
+    now = "2026-02-22T10:00:00+00:00"
+    conn.execute(
+        """INSERT INTO runs
+               (run_id, application_id, started_at, pipeline_version, status)
+           VALUES (?, ?, ?, 'test', 'in_progress')""",
+        (rid, application_id, now),
+    )
+    conn.commit()
+    return {"run_id": rid, "application_id": application_id}
+
+
+def _make_lint_result(
+    pass_: bool = True,
+    keyword_coverage: float = 0.85,
+    quantification_rate: float = 0.60,
+    estimated_resume_pages: float = 1.5,
+    estimated_cover_letter_pages: float = 0.8,
+    readability_grade: float = 11.2,
+    failures: list[str] | None = None,
+    warnings: list[str] | None = None,
+    fix_suggestions: list[FixSuggestion] | None = None,
+) -> LintResult:
+    """Build a LintResult with configurable fields for Gate C tests."""
+    scores = LintScores(
+        keyword_coverage=keyword_coverage,
+        quantification_rate=quantification_rate,
+        repetition_count=0,
+        estimated_resume_pages=estimated_resume_pages,
+        estimated_cover_letter_pages=estimated_cover_letter_pages,
+        readability_grade=readability_grade,
+    )
+    return LintResult(
+        **{"pass": pass_},
+        scores=scores,
+        failures=failures or [],
+        warnings=warnings or [],
+        fix_suggestions=fix_suggestions or [],
+    )
+
+
+def _minimal_analysis(must_haves: list[str] | None = None) -> dict:
+    """Return a minimal analysis dict for Gate C tests."""
+    return {"must_haves": must_haves or [], "keywords": []}
+
+
+def _call_gate_c(
+    db_conn: sqlite3.Connection,
+    lint: LintResult,
+    analysis: dict,
+    selection: list[dict],
+    run: dict,
+    user_input: str,
+    *,
+    skip_hitl: bool = False,
+) -> tuple[str, str]:
+    """Helper: call display_generation_review and return (result, output_text)."""
+    out = io.StringIO()
+    inp = io.StringIO(user_input)
+    result = display_generation_review(
+        lint, analysis, selection, run, {}, {},
+        conn=db_conn,
+        input_fn=inp,
+        output_fn=out,
+        skip_hitl=skip_hitl,
+    )
+    return result, out.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# Story 5.5: Gate C — Display tests
+# ---------------------------------------------------------------------------
+
+
+class TestGateCDisplay:
+    def test_display_shows_lint_pass(self, db_conn):
+        """Passing LintResult → 'PASS' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(pass_=True)
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "PASS" in text
+
+    def test_display_shows_lint_fail(self, db_conn):
+        """Failing LintResult → 'FAIL' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(
+            pass_=False, failures=["Keyword coverage 60% below 70% threshold"]
+        )
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "FAIL" in text
+
+    def test_display_shows_keyword_coverage(self, db_conn):
+        """keyword_coverage=0.85 → 'Keywords: 85%' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(keyword_coverage=0.85)
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "Keywords: 85%" in text
+
+    def test_display_shows_quantification_rate(self, db_conn):
+        """quantification_rate=0.60 → 'Bullets: 60% quantified' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(quantification_rate=0.60)
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "Bullets: 60% quantified" in text
+
+    def test_display_shows_page_estimates(self, db_conn):
+        """Page estimates display with ~ notation."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(
+            estimated_resume_pages=1.5, estimated_cover_letter_pages=0.8
+        )
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "Resume ~1.5 pages" in text
+        assert "Cover letter ~0.8 pages" in text
+
+    def test_display_shows_readability_grade(self, db_conn):
+        """readability_grade=11.2 → 'Grade: 11.2' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(readability_grade=11.2)
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "Grade: 11.2" in text
+
+    def test_display_shows_failures_and_suggestions(self, db_conn):
+        """Failures and fix_suggestions both appear in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        suggestion = FixSuggestion(
+            location="experience[0].bullets[2]",
+            issue="exceeds 25 words",
+            suggestion="Split into two bullets",
+        )
+        lint = _make_lint_result(
+            pass_=False,
+            failures=["Bullet at experience[0].bullets[2] too long"],
+            fix_suggestions=[suggestion],
+        )
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "experience[0].bullets[2]" in text
+        assert "exceeds 25 words" in text
+        assert "Split into two bullets" in text
+
+    def test_display_shows_warnings(self, db_conn):
+        """Warnings appear in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(warnings=["Repeated phrase detected: \"built and\""])
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "Repeated phrase" in text
+
+    def test_display_shows_must_have_coverage(self, db_conn):
+        """3 of 5 must-haves covered → '3/5 covered' and uncovered items listed."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+        must_haves = ["Python", "Kubernetes", "CI/CD", "Stakeholder management", "Go"]
+        analysis = _minimal_analysis(must_haves=must_haves)
+        # Selection covers Python, Kubernetes, CI/CD but not the other two
+        selection = [{"keywords_covered": ["Python", "Kubernetes", "CI/CD"]}]
+
+        _, text = _call_gate_c(db_conn, lint, analysis, selection, run, "a\n")
+        assert "3/5 covered" in text
+        assert "Stakeholder management" in text
+        assert "Go" in text
+
+    def test_display_shows_atom_count(self, db_conn):
+        """8 atoms in selection → 'Atoms used:       8' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+        selection = [{"keywords_covered": []} for _ in range(8)]
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), selection, run, "a\n")
+        assert "Atoms used:       8" in text
+
+    def test_display_shows_all_must_haves_covered(self, db_conn):
+        """All must-haves covered → 'Uncovered:        none' in output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+        must_haves = ["Python", "Docker"]
+        analysis = _minimal_analysis(must_haves=must_haves)
+        selection = [{"keywords_covered": ["Python", "Docker"]}]
+
+        _, text = _call_gate_c(db_conn, lint, analysis, selection, run, "a\n")
+        assert "Uncovered:        none" in text
+
+
+# ---------------------------------------------------------------------------
+# Story 5.5: Gate C — Action tests
+# ---------------------------------------------------------------------------
+
+
+class TestGateCActions:
+    def test_render_action_returns_render(self, db_conn):
+        """Input 'r' → function returns 'render'."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        result, _ = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "r\n")
+        assert result == "render"
+
+    def test_abort_action_returns_abort(self, db_conn):
+        """Input 'a' → function returns 'abort'."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        result, _ = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert result == "abort"
+
+    def test_abort_updates_run_status(self, db_conn):
+        """Input 'a' → runs.status='aborted' and ended_at is not null."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+
+        row = db_conn.execute(
+            "SELECT status, ended_at FROM runs WHERE run_id=?", (run["run_id"],)
+        ).fetchone()
+        assert row is not None
+        assert row[0] == "aborted"
+        assert row[1] is not None
+
+    def test_override_logged_on_lint_fail_render(self, db_conn):
+        """LintResult.pass=False + input 'r' → hitl_overrides contains gate_c entry."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(
+            pass_=False, failures=["Keyword coverage below threshold"]
+        )
+
+        _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "r\n")
+
+        row = db_conn.execute(
+            "SELECT hitl_overrides FROM runs WHERE run_id=?", (run["run_id"],)
+        ).fetchone()
+        assert row is not None
+        overrides = json.loads(row[0])
+        assert "gate_c" in overrides
+        assert overrides["gate_c"]["gate"] == "gate_c"
+        assert overrides["gate_c"]["action"] == "override_lint_failure"
+        assert "timestamp" in overrides["gate_c"]
+        assert "Keyword coverage below threshold" in overrides["gate_c"]["overridden_failures"]
+
+    def test_no_override_logged_on_lint_pass_render(self, db_conn):
+        """LintResult.pass=True + input 'r' → hitl_overrides not modified."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(pass_=True)
+
+        _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "r\n")
+
+        row = db_conn.execute(
+            "SELECT hitl_overrides FROM runs WHERE run_id=?", (run["run_id"],)
+        ).fetchone()
+        overrides = json.loads(row[0])
+        assert "gate_c" not in overrides
+
+    def test_skip_hitl_auto_renders_on_pass(self, db_conn):
+        """skip_hitl=True + lint passed → returns 'render' with no output."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(pass_=True)
+
+        out = io.StringIO()
+        result = display_generation_review(
+            lint, _minimal_analysis(), [], run, {}, {},
+            conn=db_conn,
+            output_fn=out,
+            skip_hitl=True,
+        )
+
+        assert result == "render"
+        assert out.getvalue() == ""
+
+    def test_skip_hitl_fails_on_lint_failure(self, db_conn):
+        """skip_hitl=True + lint failed → returns 'fail'."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(pass_=False, failures=["Keyword coverage below threshold"])
+
+        result = display_generation_review(
+            lint, _minimal_analysis(), [], run, {}, {},
+            conn=db_conn,
+            skip_hitl=True,
+        )
+
+        assert result == "fail"
+
+    def test_preview_action_calls_webbrowser(self, db_conn):
+        """Input 'p' then 'a' → webbrowser.open called once with a file path."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        with patch("webbrowser.open") as mock_open:
+            _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "p\na\n")
+
+        mock_open.assert_called_once()
+        call_arg = mock_open.call_args[0][0]
+        assert isinstance(call_arg, str)
+        assert call_arg.startswith("file://")
+
+    def test_preview_loops_back_to_prompt(self, db_conn):
+        """Input 'p' then 'r' → preview does not exit gate; returns 'render'."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        with patch("webbrowser.open"):
+            result, _ = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "p\nr\n")
+
+        assert result == "render"
+
+    def test_invalid_input_reprompts(self, db_conn):
+        """Invalid input 'x' then 'r' → reprompts and ultimately returns 'render'."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        result, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "x\nr\n")
+
+        assert result == "render"
+        assert "Invalid" in text or "invalid" in text
+
+    def test_io_injection_pattern(self, db_conn):
+        """Custom input_fn and output_fn are used instead of stdin/stdout."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        custom_out = io.StringIO()
+        custom_in = io.StringIO("r\n")
+
+        result = display_generation_review(
+            lint, _minimal_analysis(), [], run, {}, {},
+            conn=db_conn,
+            input_fn=custom_in,
+            output_fn=custom_out,
+        )
+
+        assert result == "render"
+        assert len(custom_out.getvalue()) > 0  # output went to custom stream
