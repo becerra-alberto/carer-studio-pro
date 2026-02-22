@@ -1,0 +1,56 @@
+{
+  "header": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com",
+    "phone": "555-0123",
+    "location": "San Francisco, CA",
+    "linkedin_url": "https://linkedin.com/in/janedoe",
+    "portfolio_url": "https://github.com/janedoe"
+  },
+  "summary": {
+    "text": "Senior engineer with ten years building distributed systems at scale and leading cross-functional teams to deliver reliable infrastructure products on time.",
+    "atom_ids": ["atom-uuid-001", "atom-uuid-002"]
+  },
+  "experiences": [
+    {
+      "company": "Acme Corp",
+      "title": "Senior Software Engineer",
+      "start_date": "Jan 2020",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Led migration of twelve microservices to Kubernetes cutting deploy time by forty percent.",
+          "atom_ids": ["atom-uuid-001"],
+          "keywords_covered": ["Kubernetes", "microservices"]
+        },
+        {
+          "text": "Designed observability framework adopted by six teams reducing incident MTTR by thirty percent.",
+          "atom_ids": ["atom-uuid-002"],
+          "keywords_covered": ["observability", "SRE"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["atom-uuid-003"],
+    "categories": [
+      {
+        "category": "Languages",
+        "skills": ["Python", "Go", "TypeScript"]
+      },
+      {
+        "category": "Infrastructure",
+        "skills": ["Kubernetes", "Terraform", "AWS"]
+      }
+    ]
+  },
+  "education": [
+    {
+      "institution": "State University",
+      "degree": "B.S. Computer Science",
+      "field_of_study": "Computer Science",
+      "graduation_year": "2014"
+    }
+  ]
+}
