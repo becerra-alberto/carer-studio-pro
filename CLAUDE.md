@@ -44,7 +44,10 @@ PRDs: `phase{1-5}_prd_prompt.md` in the repo root.
   /migrations       # Numbered SQLite migration files: {NNN}_{description}.sql
 /user_docs          # Real career documents (13 files: 11 PDF, 2 MD) — gitignored, not checked in
 /data               # Runtime data directory (pipeline.db lives here) — gitignored
+/_infra             # ai-dev-toolkit submodule (hooks, skills, Ralph templates)
 ```
+
+Update `_infra` with `git submodule update --remote _infra && ./_infra/install.sh`.
 
 Do not create new top-level directories without explicit instruction. Shared SQLite schema definitions are the only cross-boundary import between `/pipeline` and `/server`. Extension communicates with server only via HTTP.
 
@@ -66,6 +69,13 @@ npm run test:e2e                # Playwright tests (extension + server) from pro
 # Extension
 # Load unpacked from /extension in chrome://extensions with developer mode
 ```
+
+## Feature Development — Ralph + Worktrees
+
+Active feature branches run in isolated git worktrees under `.ralph/worktrees/`.
+Use `/BB-3-feature-instantiator` to spawn a new feature branch in its own iTerm2 tab.
+Use `/BB-3-feature-instantiator --status` to see active features.
+Ralph specs live in `specs/epic-{N}/story-{N.M}-{slug}.md`.
 
 ## Browser Automation — `mcp-run`
 
@@ -138,9 +148,57 @@ side panel.
 - If `launch` returns `"status": "error"`, stop and report the error — do not attempt to connect
 - The skills `/mcp-run:web`, `/mcp-run:extension`, and `/mcp-run:sync-mcp` are shorthand for the above patterns
 
+## Extension Debugging Protocol
+
+**Rule: Observe before you change.** Before editing any selector, timing logic, or extension behavior — take a live screenshot and probe the real DOM. Never iterate code changes blind.
+
+### When to invoke live debugging
+
+Trigger this protocol any time:
+- A selector doesn't match on a real page (even if it passes Playwright)
+- Extension behavior differs from expected (capture fails, wrong data, UI broken)
+- A timing or race condition is suspected
+- You are about to change `/extension/src/selectors.ts`
+
+### Mandatory steps before changing code
+
+1. Ensure a browser session is running (launch via mcp-run extension mode if not)
+2. Use `mcp__chrome-devtools__take_screenshot` to capture current state
+3. Use `mcp__chrome-devtools__evaluate_script` to probe the actual DOM:
+   - Check if target elements exist
+   - Check computed text, attributes, visibility
+   - Check React render state if timing is suspected
+4. Read what you see before writing any fix
+
+### Known LinkedIn DOM variants — always test both
+
+LinkedIn renders different layouts depending on URL pattern:
+- **Search / 2-panel layout**: `/jobs/search/` — job card + detail panel side by side
+- **Direct URL layout**: `/jobs/view/XXXXXX` — single full-page job view, completely different DOM structure
+
+Selectors that work in one layout will silently miss in the other. After any selector change, verify against both URL patterns using live screenshots.
+
+### Mock fixture gap
+
+`/tests/fixtures/` mock HTML validates selector structure only. It cannot catch:
+- Real LinkedIn DOM changes (LinkedIn ships changes without notice)
+- React async render timing (DOM not ready on navigation)
+- Layout differences between URL patterns
+- Extension timing relative to page load
+
+Passing Playwright tests do NOT mean the extension works on real LinkedIn. CDP verification is always required when behavior is in question.
+
+### Timing issues
+
+If a scan fires before React has rendered content:
+- Use `mcp__chrome-devtools__evaluate_script` to check if the target element exists yet
+- Use `mcp__chrome-devtools__wait_for` to wait for a selector before probing
+- Never assume DOM is ready on `DOMContentLoaded` — LinkedIn is a SPA
+
 ## LLM Invocation — `claude -p` Only
 
 All LLM calls use `claude -p` as a subprocess. The Anthropic SDK is not used anywhere.
+Wrapper module: `pipeline/llm.py`. All `claude -p` subprocess calls go through this module.
 
 Pattern:
 1. Load versioned prompt from `/prompts/`.
@@ -208,7 +266,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 - Configurable port (default 8099).
 - Applies migrations on startup.
 - Rotating log file for requests and errors.
-- Phase 1 endpoints: `POST /capture`, `GET /status`.
+- Current endpoints: `POST /capture`, `GET /status`, `POST /analyze`, `GET /analysis/{application_id}`.
 - All request/response bodies validated via Pydantic models.
 - New endpoints require a Playwright test before merge.
 
@@ -216,7 +274,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 
 **General rules:**
 - No test makes real network requests (no live LinkedIn, no live Claude API).
-- No test reads from or writes to `~/Documents/JobApps/` or any real user directory.
+- No test reads from or writes to the real DB at `data/pipeline.db` or any user directory. Tests must set `CARER_DB_PATH` to a temp path.
 - Each test uses an isolated temp SQLite database.
 - Full suite must pass from cold clone after dependency install.
 
