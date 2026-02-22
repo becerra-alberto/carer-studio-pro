@@ -1,0 +1,97 @@
+{
+  "header": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com",
+    "phone": "555-0100",
+    "location": "San Francisco, CA"
+  },
+  "summary": {
+    "text": "Experienced software engineer with eight years building distributed Python microservices on Kubernetes. Expert in cloud infrastructure, CI/CD pipelines, and cross-functional team leadership.",
+    "atom_ids": ["atom-001"]
+  },
+  "experiences": [
+    {
+      "company": "Acme Corp",
+      "title": "Senior Software Engineer",
+      "start_date": "Jan 2020",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Led migration of 12 microservices to Kubernetes reducing deploy time by 40%.",
+          "atom_ids": ["atom-002"],
+          "keywords_covered": ["Kubernetes", "microservices"]
+        },
+        {
+          "text": "Reduced infrastructure costs by $500K annually by right-sizing cloud resources.",
+          "atom_ids": ["atom-003"],
+          "keywords_covered": ["cloud"]
+        },
+        {
+          "text": "Mentored three junior engineers improving team velocity by 25% over six months.",
+          "atom_ids": ["atom-004"],
+          "keywords_covered": []
+        },
+        {
+          "text": "Designed distributed event-driven architecture handling 10 million daily transactions.",
+          "atom_ids": ["atom-005"],
+          "keywords_covered": ["distributed"]
+        }
+      ]
+    },
+    {
+      "company": "Beta Systems",
+      "title": "Software Engineer",
+      "start_date": "Mar 2017",
+      "end_date": "Dec 2019",
+      "location": "New York, NY",
+      "bullets": [
+        {
+          "text": "Built Python REST APIs serving 50K daily active users with 99.9% uptime.",
+          "atom_ids": ["atom-006"],
+          "keywords_covered": ["Python"]
+        },
+        {
+          "text": "Implemented CI/CD pipeline cutting release cycle from two weeks to one day.",
+          "atom_ids": ["atom-007"],
+          "keywords_covered": ["CI/CD"]
+        },
+        {
+          "text": "Collaborated with product and design teams to ship three major features quarterly.",
+          "atom_ids": ["atom-008"],
+          "keywords_covered": []
+        },
+        {
+          "text": "Optimized database queries reducing average response time from 800ms to 120ms.",
+          "atom_ids": ["atom-009"],
+          "keywords_covered": []
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["atom-010"],
+    "categories": [
+      {
+        "category": "Languages",
+        "skills": ["Python", "Go", "TypeScript"]
+      },
+      {
+        "category": "Infrastructure",
+        "skills": ["Kubernetes", "Docker", "AWS", "GCP"]
+      },
+      {
+        "category": "Tools",
+        "skills": ["PostgreSQL", "Redis", "Kafka", "Terraform"]
+      }
+    ]
+  },
+  "education": [
+    {
+      "institution": "State University",
+      "degree": "B.S. Computer Science",
+      "field_of_study": "Computer Science",
+      "graduation_year": "2016"
+    }
+  ]
+}
