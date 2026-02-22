@@ -30,6 +30,7 @@ dev = [
 ingest-artifacts = "pipeline.cli:ingest_artifacts"
 review-atoms = "pipeline.cli:review_atoms"
 start-server = "pipeline.cli:start_server"
+analyze-jd = "pipeline.cli:analyze_jd"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]

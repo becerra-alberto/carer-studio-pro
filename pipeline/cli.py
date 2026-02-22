@@ -117,6 +117,98 @@ def review_atoms(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def analyze_jd(argv: list[str] | None = None) -> None:
+    """Analyze a captured job description and review the results interactively.
+
+    Invokes the JD analyzer LLM prompt against the specified application,
+    validates output, writes a draft analysis record, then presents the
+    analysis at HITL Gate A for user confirmation before proceeding.
+    """
+    from pathlib import Path
+
+    from pydantic import ValidationError
+
+    from pipeline.config import Settings
+    from pipeline.llm import LLMInvocationError, LLMParseError
+
+    parser = argparse.ArgumentParser(
+        prog="analyze-jd",
+        description="Analyze a captured job description using the JD analyzer LLM, "
+        "then review the analysis interactively before proceeding to asset generation.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--application_id",
+        required=True,
+        help="UUID of the captured application to analyze.",
+    )
+    parser.add_argument(
+        "--skip-hitl",
+        action="store_true",
+        default=False,
+        help="Skip HITL Gate A, auto-confirm the analysis.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        import pipeline.analyzer as analyzer
+        import pipeline.hitl as hitl
+
+        try:
+            analysis = analyzer.analyze_jd(conn, args.application_id, claude_cli=None)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+        except LLMInvocationError as e:
+            print(f"Error: JD analysis failed: {e}", file=sys.stderr)
+            sys.exit(1)
+        except LLMParseError as e:
+            print(f"Error: JD analysis failed: {e}", file=sys.stderr)
+            sys.exit(1)
+        except ValidationError as e:
+            print(f"Error: JD analysis output invalid: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        # Fetch the application record for HITL display metadata
+        row = conn.execute(
+            "SELECT application_id, company, job_title, description FROM applications "
+            "WHERE application_id = ?",
+            (args.application_id,),
+        ).fetchone()
+        application = dict(zip(["application_id", "company", "job_title", "description"], row))
+
+        result = hitl.display_analysis(
+            analysis,
+            application,
+            skip_hitl=args.skip_hitl,
+            input_fn=sys.stdin,
+            output_fn=sys.stdout,
+        )
+
+        if result == hitl.HITLResult.aborted:
+            print("Analysis aborted. No changes committed.")
+            sys.exit(0)
+        else:
+            print(f"Analysis confirmed. Version: {analysis['analysis_version']}")
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
