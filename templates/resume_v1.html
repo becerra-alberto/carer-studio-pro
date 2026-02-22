@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<style>
+@page {
+    size: letter;
+    margin: 0.75in;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.4;
+    color: #000;
+    background: #fff;
+    padding: 0.75in;
+}
+
+.header {
+    text-align: center;
+    margin-bottom: 12pt;
+}
+
+.header h1 {
+    font-size: 18pt;
+    font-weight: bold;
+    letter-spacing: 0.5pt;
+    margin-bottom: 4pt;
+}
+
+.header .contact {
+    font-size: 9pt;
+    color: #333;
+}
+
+.section {
+    margin-bottom: 12pt;
+}
+
+.section-title {
+    font-size: 11pt;
+    font-weight: bold;
+    text-transform: uppercase;
+    letter-spacing: 0.5pt;
+    border-bottom: 0.5pt solid #999;
+    padding-bottom: 2pt;
+    margin-bottom: 6pt;
+}
+
+.summary-text {
+    font-size: 10pt;
+}
+
+.experience-entry {
+    margin-bottom: 9pt;
+}
+
+.exp-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+.exp-company {
+    font-weight: bold;
+    font-size: 10pt;
+}
+
+.exp-dates {
+    font-size: 9pt;
+    color: #333;
+}
+
+.exp-subtitle {
+    font-style: italic;
+    font-size: 9.5pt;
+    margin-bottom: 3pt;
+}
+
+.bullets {
+    margin-left: 14pt;
+    list-style-type: disc;
+}
+
+.bullets li {
+    font-size: 9.5pt;
+    margin-bottom: 1.5pt;
+}
+
+.skill-category {
+    margin-bottom: 3pt;
+    font-size: 9.5pt;
+}
+
+.skill-category-name {
+    font-weight: bold;
+}
+
+.education-entry {
+    margin-bottom: 6pt;
+}
+
+.edu-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+}
+
+.edu-institution {
+    font-weight: bold;
+    font-size: 10pt;
+}
+
+.edu-year {
+    font-size: 9pt;
+    color: #333;
+}
+
+.edu-detail {
+    font-size: 9.5pt;
+}
+
+@media print {
+    body { padding: 0; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+    <h1>{{name}}</h1>
+    <div class="contact">{{email}} &nbsp;|&nbsp; {{phone}} &nbsp;|&nbsp; {{location}} &nbsp;|&nbsp; {{linkedin_url}}</div>
+</div>
+
+<div class="section">
+    <div class="section-title">Summary</div>
+    <p class="summary-text">{{summary}}</p>
+</div>
+
+<div class="section">
+    <div class="section-title">Experience</div>
+    <!-- BEGIN:experience -->
+    <div class="experience-entry">
+        <div class="exp-top">
+            <span class="exp-company">{{company}}</span>
+            <span class="exp-dates">{{start_date}} &ndash; {{end_date}}</span>
+        </div>
+        <div class="exp-subtitle">{{title}} &mdash; {{exp_location}}</div>
+        <ul class="bullets">
+            <!-- BEGIN:bullet -->
+            <li>{{bullet_text}}</li>
+            <!-- END:bullet -->
+        </ul>
+    </div>
+    <!-- END:experience -->
+</div>
+
+<div class="section">
+    <div class="section-title">Skills</div>
+    <!-- BEGIN:skill_category -->
+    <div class="skill-category">
+        <span class="skill-category-name">{{category_name}}:</span>
+        <span class="skill-items">{{category_items}}</span>
+    </div>
+    <!-- END:skill_category -->
+</div>
+
+<div class="section">
+    <div class="section-title">Education</div>
+    <!-- BEGIN:education -->
+    <div class="education-entry">
+        <div class="edu-top">
+            <span class="edu-institution">{{institution}}</span>
+            <span class="edu-year">{{graduation_year}}</span>
+        </div>
+        <div class="edu-detail">{{degree}}, {{field}}</div>
+    </div>
+    <!-- END:education -->
+</div>
+
+</body>
+</html>
