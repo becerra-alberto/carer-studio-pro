@@ -1,0 +1,40 @@
+{
+  "header": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com",
+    "phone": "555-0123",
+    "location": "San Francisco, CA",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "summary": {
+    "text": "Senior backend engineer with experience building distributed systems.",
+    "atom_ids": ["atom-uuid-001"]
+  },
+  "experiences": [
+    {
+      "company": "Acme Corp",
+      "title": "Senior Software Engineer",
+      "start_date": "Jan 2020",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Led migration of microservices to Kubernetes cutting deploy time significantly.",
+          "atom_ids": [],
+          "keywords_covered": ["Kubernetes"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["atom-uuid-001"],
+    "categories": [
+      {
+        "category": "Languages",
+        "skills": ["Python"]
+      }
+    ]
+  },
+  "education": []
+}
