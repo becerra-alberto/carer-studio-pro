@@ -67,3 +67,59 @@ class ErrorResponse(BaseModel):
     """Standard error detail wrapper."""
 
     detail: str
+
+
+class RunSummary(BaseModel):
+    run_id: str
+    application_id: str
+    company: str
+    role_title: str
+    status: str
+    started_at: str
+    ended_at: Optional[str] = None
+
+
+class RunListResponse(BaseModel):
+    runs: list[RunSummary]
+    total: int
+
+
+class RunSelectionItem(BaseModel):
+    atom_id: str
+    rank_score: float
+    rank_position: int
+    reason_codes: list[str]
+    keywords_covered: list[str]
+
+
+class RunOutputs(BaseModel):
+    resume_json: Optional[str] = None
+    cover_letter_json: Optional[str] = None
+    lint_report_json: Optional[str] = None
+    resume_pdf_path: Optional[str] = None
+    cover_letter_pdf_path: Optional[str] = None
+    delivery_directory: Optional[str] = None
+
+
+class RunDetailResponse(BaseModel):
+    run_id: str
+    application_id: str
+    company: str
+    role_title: str
+    status: str
+    started_at: str
+    ended_at: Optional[str] = None
+    pipeline_version: str
+    template_versions: dict = {}
+    prompt_versions: dict = {}
+    model_versions: dict = {}
+    failure_reason: Optional[str] = None
+    hitl_overrides: dict = {}
+    timing_breakdown: dict = {}
+    selection: list[RunSelectionItem] = []
+    outputs: Optional[RunOutputs] = None
+
+
+class RunAbortResponse(BaseModel):
+    run_id: str
+    status: str
