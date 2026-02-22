@@ -1,0 +1,45 @@
+{
+  "header": {
+    "name": "Jane Doe",
+    "email": "jane.doe@example.com",
+    "phone": "555-0123",
+    "location": "San Francisco, CA",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "summary": {
+    "text": "Senior backend engineer with experience building distributed systems and payment infrastructure.",
+    "atom_ids": ["atom-uuid-001", "outside-999"]
+  },
+  "experiences": [
+    {
+      "company": "Acme Corp",
+      "title": "Senior Software Engineer",
+      "start_date": "Jan 2020",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Led migration of microservices to Kubernetes cutting deploy time significantly.",
+          "atom_ids": ["atom-uuid-001"],
+          "keywords_covered": ["Kubernetes"]
+        },
+        {
+          "text": "Built payment API serving millions of requests daily with low latency.",
+          "atom_ids": ["outside-999"],
+          "keywords_covered": ["API"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["atom-uuid-001"],
+    "categories": [
+      {
+        "category": "Languages",
+        "skills": ["Python", "Go"]
+      }
+    ]
+  },
+  "education": []
+}
