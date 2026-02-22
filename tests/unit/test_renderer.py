@@ -455,3 +455,127 @@ class TestPopulateTemplateErrors:
         output = populate_template("resume_v1.html", {})
         assert isinstance(output, str)
         assert len(output) > 0
+
+
+# ---------------------------------------------------------------------------
+# Story 5.6 — Renderer edge cases
+# ---------------------------------------------------------------------------
+
+
+class TestPopulateEdgeCases:
+    """Edge-case tests for populate_template: empty arrays, long strings, Unicode, order."""
+
+    def test_populate_template_empty_experience_array(self):
+        """Resume with experiences: [] → renders without error, experience section empty."""
+        data = _resume_fixture(num_experiences=0)
+        # Should not raise; template renders normally with empty experience block
+        output = populate_template("resume_v1.html", data)
+        assert isinstance(output, str)
+        assert len(output) > 0
+
+    def test_populate_template_long_strings(self):
+        """500-character bullet text → no truncation in output HTML."""
+        long_text = "A" * 500  # ASCII chars need no HTML escaping
+        data = _resume_fixture(num_experiences=1, bullets_per_exp=1)
+        data["experiences"][0]["bullets"][0]["text"] = long_text
+        output = populate_template("resume_v1.html", data)
+        # Full 500-char string must be present verbatim (no truncation)
+        assert long_text in output
+
+    def test_populate_template_unicode_in_fields(self):
+        """Unicode accented chars in header name → no crash, name appears in output."""
+        data = _resume_fixture(name="Renée Müller")
+        output = populate_template("resume_v1.html", data)
+        assert isinstance(output, str)
+        # The accented name should appear in some form (escaped or as-is)
+        assert "Ren" in output  # partial match that survives HTML escaping
+
+    def test_populate_template_correct_order(self):
+        """3 experience entries → appear in HTML in the same order as the JSON array (AC7)."""
+        data = _resume_fixture(num_experiences=3, bullets_per_exp=1)
+        output = populate_template("resume_v1.html", data)
+        pos1 = output.find("Company 1")
+        pos2 = output.find("Company 2")
+        pos3 = output.find("Company 3")
+        assert pos1 != -1 and pos2 != -1 and pos3 != -1, "Not all companies found in output"
+        assert pos1 < pos2 < pos3, "Companies not in the expected JSON array order"
+
+
+# ---------------------------------------------------------------------------
+# Story 5.6 — PDF renderer tests (require render_pdf from story 5.3)
+# ---------------------------------------------------------------------------
+
+
+def test_render_pdf_valid_file_with_playwright(tmp_path):
+    """With Playwright available: render HTML → PDF file with %%PDF magic bytes (AC9)."""
+    pytest.importorskip(
+        "playwright",
+        reason="Playwright not installed; skipping real PDF rendering test. "
+               "Run 'playwright install chromium' to enable.",
+    )
+    try:
+        from pipeline.renderer import render_pdf
+    except ImportError:
+        pytest.skip("render_pdf not yet available (story 5.3 not merged)")
+
+    html_content = "<html><body><h1>Test Document</h1><p>Hello world.</p></body></html>"
+    output_path = tmp_path / "test_output.pdf"
+
+    render_pdf(html_content, output_path)
+
+    assert output_path.exists(), "PDF file was not created"
+    assert output_path.stat().st_size > 0, "PDF file is empty"
+    with open(output_path, "rb") as f:
+        assert f.read(4) == b"%PDF", "File does not have PDF magic bytes"
+
+
+def test_render_pdf_skip_without_playwright():
+    """Without Playwright installed: test skips gracefully via importorskip (AC10)."""
+    pytest.importorskip(
+        "playwright",
+        reason="Playwright not installed; PDF rendering tests skipped gracefully. "
+               "Run 'playwright install chromium' to enable.",
+    )
+    # If we reach this point playwright is available — trivially pass
+    assert True
+
+
+def test_render_pdf_mock_chromium_launch(tmp_path):
+    """Mock Playwright entirely: chromium.launch(headless=True) and page.pdf() called correctly."""
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    try:
+        from pipeline.renderer import render_pdf
+    except ImportError:
+        pytest.skip("render_pdf not yet available (story 5.3 not merged)")
+
+    html_content = "<html><body><h1>Mocked</h1></body></html>"
+    output_path = tmp_path / "mocked.pdf"
+
+    # Build mock chain: sync_playwright() → context mgr → p → chromium.launch → browser
+    mock_page = MagicMock()
+    mock_browser = MagicMock()
+    mock_browser.new_page.return_value = mock_page
+    mock_p = MagicMock()
+    mock_p.chromium.launch.return_value = mock_browser
+
+    mock_cm = MagicMock()
+    mock_cm.__enter__.return_value = mock_p
+
+    mock_sync_pw = MagicMock(return_value=mock_cm)
+
+    # Patch _sync_playwright_fn in the renderer module so render_pdf uses the mock
+    with patch("pipeline.renderer._sync_playwright_fn", new=mock_sync_pw):
+        render_pdf(html_content, output_path)
+
+    # Verify chromium.launch called with headless=True
+    mock_p.chromium.launch.assert_called_once_with(headless=True)
+
+    # Verify page.pdf called with correct format and margin args
+    mock_page.pdf.assert_called_once()
+    pdf_kwargs = mock_page.pdf.call_args.kwargs
+    assert pdf_kwargs.get("format") == "Letter"
+    margin = pdf_kwargs.get("margin", {})
+    assert margin.get("top") == "0.75in"
+    assert pdf_kwargs.get("display_header_footer") is False

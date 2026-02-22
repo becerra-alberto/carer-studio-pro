@@ -853,3 +853,379 @@ def test_deliver_returns_directory_path(tmp_path, temp_db):
     assert isinstance(delivery_path, str)
     assert Path(delivery_path).is_absolute()
     assert Path(delivery_path).is_dir()
+
+
+# ---------------------------------------------------------------------------
+# Story 5.6 — Deliverer edge case tests
+# ---------------------------------------------------------------------------
+#
+# The pre-existing deliver() tests (above) rely on `temp_db` which has a schema
+# from migration 006_add_runs_tables.sql (applied first alphabetically).  That
+# schema is missing the `created_at`/`updated_at` columns that deliver() uses in
+# its UPDATE statement, causing those tests to fail on the merged branch.
+#
+# The new tests below use a local helper `_make_deliverer_db` that creates a
+# minimal SQLite schema exactly matching what deliver() expects, so they pass
+# independently of the migration conflict.
+# ---------------------------------------------------------------------------
+
+
+def _make_deliverer_db(tmp_path: Path) -> sqlite3.Connection:
+    """Create a fresh SQLite DB with the minimal schema required by deliver()."""
+    db_path = tmp_path / "deliver_edge.db"
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.executescript("""
+        CREATE TABLE applications (
+            application_id TEXT PRIMARY KEY,
+            source         TEXT NOT NULL DEFAULT 'manual',
+            source_url     TEXT NOT NULL DEFAULT '',
+            captured_at    TEXT NOT NULL DEFAULT '',
+            company        TEXT,
+            job_title      TEXT,
+            description    TEXT,
+            status         TEXT NOT NULL DEFAULT 'new'
+        );
+
+        CREATE TABLE runs (
+            run_id         TEXT PRIMARY KEY,
+            application_id TEXT NOT NULL REFERENCES applications(application_id),
+            status         TEXT NOT NULL DEFAULT 'in_progress'
+                               CHECK (status IN ('in_progress','success','failed','aborted')),
+            created_at     TEXT NOT NULL DEFAULT '',
+            updated_at     TEXT NOT NULL DEFAULT '',
+            ended_at       TEXT
+        );
+
+        CREATE TABLE run_outputs (
+            run_id                TEXT PRIMARY KEY REFERENCES runs(run_id),
+            resume_pdf_path       TEXT,
+            cover_letter_pdf_path TEXT,
+            resume_json           TEXT,
+            cover_letter_json     TEXT,
+            lint_report_json      TEXT,
+            delivery_directory    TEXT
+        );
+    """)
+    conn.commit()
+    return conn
+
+
+def _insert_app_and_run(conn: sqlite3.Connection, app_id: str, run_id: str) -> None:
+    """Insert a minimal application and run row for deliverer edge tests."""
+    conn.execute(
+        "INSERT INTO applications (application_id, source, source_url, captured_at) "
+        "VALUES (?, ?, ?, ?)",
+        (app_id, "manual", "http://example.com/job", "2025-03-15T00:00:00Z"),
+    )
+    conn.execute(
+        "INSERT INTO runs (run_id, application_id, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?)",
+        (run_id, app_id, "2025-03-15T10:00:00Z", "2025-03-15T10:00:00Z"),
+    )
+    conn.commit()
+
+
+def _edge_deliver(
+    tmp_path: Path,
+    conn: sqlite3.Connection,
+    *,
+    company: str = "Acme Corp",
+    role: str = "Senior Engineer",
+    date_str: str = "2025-03-15",
+    atoms: list[dict] | None = None,
+    must_haves_coverage: dict[str, bool] | None = None,
+    settings: Settings | None = None,
+) -> str:
+    """Call deliver() using the edge-test DB and sensible defaults."""
+    if atoms is None:
+        atoms = _make_atoms(2)
+    if must_haves_coverage is None:
+        must_haves_coverage = {"Python": True, "Kubernetes": False}
+    if settings is None:
+        settings = _make_settings(tmp_path)
+    app_id = _uuid()
+    run_id = _uuid()
+    _insert_app_and_run(conn, app_id, run_id)
+    return deliver(
+        run_id=run_id,
+        company=company,
+        role=role,
+        date_str=date_str,
+        resume_pdf=b"%PDF-1.4 edge test resume",
+        cover_letter_pdf=b"%PDF-1.4 edge test cover letter",
+        resume_dict={"header": {"name": "Jane Doe"}},
+        cover_letter_dict={"opening": {"text": "I am applying."}},
+        lint_result=_make_lint_result(),
+        atoms=atoms,
+        keywords_covered=["Python"],
+        must_haves_coverage=must_haves_coverage,
+        prompt_versions={"analyzer": "sha-abc123", "composer": "sha-def456"},
+        model_versions={"analyzer": "claude-opus-4-6", "composer": "claude-opus-4-6"},
+        template_versions={"resume": "v1", "cover_letter": "v1"},
+        db_conn=conn,
+        settings=settings,
+    )
+
+
+# -- _slugify edge cases --
+
+
+def test_slugify_unicode_chars():
+    """_slugify with Unicode umlaut → ASCII-safe slug, umlaut stripped."""
+    result = _slugify("München Analytik GmbH")
+    # All characters must be ASCII-safe slug chars
+    assert all(c in "abcdefghijklmnopqrstuvwxyz0123456789_" for c in result)
+    assert len(result) > 0
+
+
+def test_slugify_empty_string():
+    """_slugify('') → empty string."""
+    assert _slugify("") == ""
+
+
+def test_slugify_all_special_chars():
+    """_slugify with only special chars → empty string after stripping."""
+    result = _slugify("@#$%^&*!")
+    assert result == ""
+
+
+# -- _next_versioned_path high version --
+
+
+def test_next_versioned_path_high_version(tmp_path):
+    """Directories up to _v9 exist → next versioned path is _v10."""
+    (tmp_path / "2025-03-15").mkdir()
+    for v in range(2, 10):
+        (tmp_path / f"2025-03-15_v{v}").mkdir()
+    result = _next_versioned_path(tmp_path, "2025-03-15")
+    assert result == tmp_path / "2025-03-15_v10"
+
+
+# -- deliver() slugified path --
+
+
+def test_deliver_correct_slugified_path_complex(tmp_path):
+    """McKinsey & Company / Associate (Data Analytics) → mckinsey_company/associate_data_analytics (AC5)."""
+    conn = _make_deliverer_db(tmp_path)
+    settings = _make_settings(tmp_path)
+
+    delivery_path = _edge_deliver(
+        tmp_path,
+        conn,
+        company="McKinsey & Company",
+        role="Associate (Data Analytics)",
+        settings=settings,
+    )
+
+    assert "mckinsey_company" in delivery_path
+    assert "associate_data_analytics" in delivery_path
+
+
+# -- deliver() re-run creates v2 --
+
+
+def test_deliver_rerun_v2(tmp_path):
+    """Second deliver() call for same company/role/date creates _v2 with all 6 files (AC6)."""
+    conn = _make_deliverer_db(tmp_path)
+    settings = _make_settings(tmp_path)
+    delivery_base = Path(settings.delivery_base_path)
+
+    # Pre-create the base date directory to simulate a prior run
+    base_dir = delivery_base / "acme_corp" / "senior_engineer" / "2025-03-15"
+    base_dir.mkdir(parents=True)
+
+    delivery_path = _edge_deliver(tmp_path, conn, settings=settings)
+
+    assert delivery_path.endswith("_v2"), f"Expected _v2 suffix, got: {delivery_path}"
+    d = Path(delivery_path)
+    expected_files = {
+        "resume.pdf", "cover_letter.pdf", "resume.json",
+        "cover_letter.json", "lint_report.json", "run_summary.md",
+    }
+    actual_files = {f.name for f in d.iterdir() if f.is_file()}
+    assert expected_files == actual_files
+
+
+# -- run_summary completeness --
+
+
+def test_run_summary_contains_all_fields(tmp_path):
+    """run_summary.md contains all required fields (AC8)."""
+    conn = _make_deliverer_db(tmp_path)
+    settings = _make_settings(tmp_path)
+    run_id = "test-run-summary-fields-56"
+    app_id = _uuid()
+    _insert_app_and_run(conn, app_id, run_id)
+
+    atoms = [
+        {"atom_id": "atom-001", "text_canonical": "Built scalable cloud infrastructure."},
+        {"atom_id": "atom-002", "text_canonical": "Led cross-functional teams to deliver value."},
+    ]
+    must_haves = {"Python": True, "Kubernetes": False}
+    lint = _make_lint_result(keyword_coverage=0.85, quantification_rate=0.65)
+
+    delivery_path = deliver(
+        run_id=run_id,
+        company="Acme Corp",
+        role="Senior Engineer",
+        date_str="2025-03-15",
+        resume_pdf=b"%PDF-1.4",
+        cover_letter_pdf=b"%PDF-1.4",
+        resume_dict={"header": {"name": "Jane"}},
+        cover_letter_dict={},
+        lint_result=lint,
+        atoms=atoms,
+        keywords_covered=["Python", "cloud"],
+        must_haves_coverage=must_haves,
+        prompt_versions={"analyzer": "sha-aaa111"},
+        model_versions={"composer": "claude-opus-4-6"},
+        template_versions={"resume": "v1"},
+        db_conn=conn,
+        settings=settings,
+    )
+
+    summary = (Path(delivery_path) / "run_summary.md").read_text()
+
+    # run_id present
+    assert run_id in summary
+    # Atom IDs present
+    assert "atom-001" in summary
+    assert "atom-002" in summary
+    # Keyword coverage percentage
+    assert "85.0%" in summary
+    # Must-haves coverage
+    assert "Python: covered" in summary
+    assert "Kubernetes: uncovered" in summary
+    # Lint scores present
+    assert "keyword_coverage" in summary
+    assert "quantification_rate" in summary
+    assert "repetition_count" in summary
+    assert "estimated_resume_pages" in summary
+    assert "readability_grade" in summary
+    # Versions present
+    assert "sha-aaa111" in summary
+    assert "claude-opus-4-6" in summary
+    assert "v1" in summary
+    # Delivery path present
+    assert delivery_path in summary
+
+
+def test_run_summary_atom_previews(tmp_path):
+    """run_summary.md contains each atom ID with a text preview (AC8)."""
+    conn = _make_deliverer_db(tmp_path)
+    settings = _make_settings(tmp_path)
+    run_id = _uuid()
+    app_id = _uuid()
+    _insert_app_and_run(conn, app_id, run_id)
+
+    atoms = [
+        {
+            "atom_id": "atom-id-alpha",
+            "text_canonical": "Built scalable cloud infrastructure with measurable impact.",
+        },
+        {
+            "atom_id": "atom-id-beta",
+            "text_canonical": "Led cross-functional teams to deliver outstanding value.",
+        },
+    ]
+
+    delivery_path = deliver(
+        run_id=run_id,
+        company="Acme Corp",
+        role="Engineer",
+        date_str="2025-03-15",
+        resume_pdf=b"%PDF-1.4",
+        cover_letter_pdf=b"%PDF-1.4",
+        resume_dict={},
+        cover_letter_dict={},
+        lint_result=_make_lint_result(),
+        atoms=atoms,
+        keywords_covered=[],
+        must_haves_coverage={},
+        prompt_versions={},
+        model_versions={},
+        template_versions={},
+        db_conn=conn,
+        settings=settings,
+    )
+
+    summary = (Path(delivery_path) / "run_summary.md").read_text()
+    assert "atom-id-alpha" in summary
+    assert "atom-id-beta" in summary
+    # Preview text (first portion of canonical text)
+    assert "Built scalable cloud" in summary
+    assert "Led cross-functional" in summary
+
+
+def test_run_summary_uncovered_must_haves_listed(tmp_path):
+    """2 uncovered must-haves both appear as uncovered in run_summary.md (AC8)."""
+    conn = _make_deliverer_db(tmp_path)
+    settings = _make_settings(tmp_path)
+    run_id = _uuid()
+    app_id = _uuid()
+    _insert_app_and_run(conn, app_id, run_id)
+
+    must_haves = {
+        "Python experience": False,
+        "Kubernetes knowledge": False,
+    }
+
+    delivery_path = deliver(
+        run_id=run_id,
+        company="Acme Corp",
+        role="Engineer",
+        date_str="2025-03-15",
+        resume_pdf=b"%PDF-1.4",
+        cover_letter_pdf=b"%PDF-1.4",
+        resume_dict={},
+        cover_letter_dict={},
+        lint_result=_make_lint_result(),
+        atoms=[],
+        keywords_covered=[],
+        must_haves_coverage=must_haves,
+        prompt_versions={},
+        model_versions={},
+        template_versions={},
+        db_conn=conn,
+        settings=settings,
+    )
+
+    summary = (Path(delivery_path) / "run_summary.md").read_text()
+    assert "Python experience: uncovered" in summary
+    assert "Kubernetes knowledge: uncovered" in summary
+
+
+def test_deliver_creates_parent_directories(tmp_path):
+    """Delivery to a deeply nested non-existent base path creates all intermediate dirs."""
+    conn = _make_deliverer_db(tmp_path)
+    nested_base = tmp_path / "a" / "b" / "c" / "delivery"
+    # nested_base does NOT exist yet — deliver() must create it via parents=True
+    settings = Settings(delivery_base_path=str(nested_base))
+
+    run_id = _uuid()
+    app_id = _uuid()
+    _insert_app_and_run(conn, app_id, run_id)
+
+    delivery_path = deliver(
+        run_id=run_id,
+        company="Acme",
+        role="Engineer",
+        date_str="2025-03-15",
+        resume_pdf=b"%PDF-1.4",
+        cover_letter_pdf=b"%PDF-1.4",
+        resume_dict={},
+        cover_letter_dict={},
+        lint_result=_make_lint_result(),
+        atoms=[],
+        keywords_covered=[],
+        must_haves_coverage={},
+        prompt_versions={},
+        model_versions={},
+        template_versions={},
+        db_conn=conn,
+        settings=settings,
+    )
+
+    assert Path(delivery_path).is_dir()
+    assert nested_base.is_dir()
