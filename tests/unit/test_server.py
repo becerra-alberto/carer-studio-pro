@@ -17,7 +17,7 @@ import json
 import os
 import sqlite3
 import uuid
-from typing import Any
+from typing import Any, Optional
 from unittest.mock import patch
 
 import pytest
@@ -557,3 +557,296 @@ class TestGetAnalysis:
         resp = client.get(f"/analysis/{fake_id}")
         assert resp.status_code == 404
         assert fake_id in resp.json()["detail"]
+
+
+# ── Helpers for /runs tests ──────────────────────────────────────────────────
+
+def _insert_run(
+    db_path: str,
+    run_id: str,
+    application_id: str,
+    status: str = "success",
+    started_at: str = "2026-02-22T14:30:00Z",
+    ended_at: Optional[str] = "2026-02-22T14:32:15Z",
+    pipeline_version: str = "abc123",
+    failure_reason: Optional[str] = None,
+    timing_breakdown: str = "{}",
+    template_versions: str = "{}",
+    prompt_versions: str = "{}",
+    model_versions: str = "{}",
+    hitl_overrides: str = "{}",
+    resume_pdf_path: Optional[str] = None,
+    cover_letter_pdf_path: Optional[str] = None,
+    delivery_directory: Optional[str] = None,
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO runs
+               (run_id, application_id, status, started_at, ended_at,
+                pipeline_version, template_versions, prompt_versions, model_versions,
+                failure_reason, hitl_overrides, timing_breakdown,
+                resume_pdf_path, cover_letter_pdf_path, delivery_directory)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            run_id, application_id, status, started_at, ended_at,
+            pipeline_version, template_versions, prompt_versions, model_versions,
+            failure_reason, hitl_overrides, timing_breakdown,
+            resume_pdf_path, cover_letter_pdf_path, delivery_directory,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_run_selection(
+    db_path: str,
+    run_id: str,
+    atom_id: str,
+    rank_score: float = 0.94,
+    rank_position: int = 1,
+    reason_codes: str = "[]",
+    keywords_covered: str = "[]",
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO run_selections
+               (run_id, atom_id, rank_score, rank_position, reason_codes, keywords_covered)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (run_id, atom_id, rank_score, rank_position, reason_codes, keywords_covered),
+    )
+    conn.commit()
+    conn.close()
+
+
+# ── Integration: GET /runs ───────────────────────────────────────────────────
+
+class TestGetRuns:
+    def test_get_runs_returns_list(self, client, tmp_db):
+        """Insert 3 runs. Call GET /runs. Assert 200, 3 items, total=3."""
+        app_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        for _ in range(3):
+            _insert_run(tmp_db, str(uuid.uuid4()), app_id)
+
+        resp = client.get("/runs")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 3
+        assert len(body["runs"]) == 3
+
+    def test_get_runs_filter_status(self, client, tmp_db):
+        """Insert mixed status runs. Filter by failed. Assert only failed returned."""
+        app_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, status="success",
+                    started_at="2026-02-22T10:00:00Z")
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, status="failed",
+                    started_at="2026-02-22T11:00:00Z")
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, status="failed",
+                    started_at="2026-02-22T12:00:00Z")
+
+        resp = client.get("/runs?status=failed")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 2
+        assert all(r["status"] == "failed" for r in body["runs"])
+
+    def test_get_runs_filter_application_id(self, client, tmp_db):
+        """Insert runs for 2 applications. Filter by one. Assert only matching."""
+        app_id1 = str(uuid.uuid4())
+        app_id2 = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id1)
+        _insert_application(tmp_db, app_id2, description="Different job.")
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id1)
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id2)
+
+        resp = client.get(f"/runs?application_id={app_id1}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 1
+        assert body["runs"][0]["application_id"] == app_id1
+
+    def test_get_runs_limit(self, client, tmp_db):
+        """Insert 5 runs. Call with limit=2. Assert 2 returned."""
+        app_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        for i in range(5):
+            _insert_run(tmp_db, str(uuid.uuid4()), app_id,
+                        started_at=f"2026-02-22T{10+i:02d}:00:00Z")
+
+        resp = client.get("/runs?limit=2")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["runs"]) == 2
+
+    def test_get_runs_max_limit_enforced(self, client, tmp_db):
+        """Call with limit=200. Assert at most 100 runs returned (capped)."""
+        app_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        for i in range(5):
+            _insert_run(tmp_db, str(uuid.uuid4()), app_id,
+                        started_at=f"2026-02-22T{10+i:02d}:00:00Z")
+
+        resp = client.get("/runs?limit=200")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["runs"]) <= 100
+
+    def test_get_runs_empty(self, client, tmp_db):
+        """Empty runs table. Assert 200, runs=[], total=0."""
+        resp = client.get("/runs")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["runs"] == []
+        assert body["total"] == 0
+
+    def test_get_runs_ordered_by_started_at_desc(self, client, tmp_db):
+        """Insert runs with different timestamps. Assert first has latest started_at."""
+        app_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, started_at="2026-02-22T10:00:00Z")
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, started_at="2026-02-22T12:00:00Z")
+        _insert_run(tmp_db, str(uuid.uuid4()), app_id, started_at="2026-02-22T11:00:00Z")
+
+        resp = client.get("/runs")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["runs"][0]["started_at"] == "2026-02-22T12:00:00Z"
+
+
+# ── Integration: GET /runs/{run_id} ─────────────────────────────────────────
+
+class TestGetRunDetail:
+    def test_get_run_detail_full(self, client, tmp_db):
+        """Insert complete run with selection and outputs. Assert all fields present."""
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        atom_id = str(uuid.uuid4())
+
+        _insert_application(tmp_db, app_id)
+        _insert_run(
+            tmp_db, run_id, app_id,
+            status="success",
+            resume_pdf_path="/path/to/resume.pdf",
+            cover_letter_pdf_path="/path/to/cover.pdf",
+            delivery_directory="/path/to/dir",
+        )
+        _insert_run_selection(tmp_db, run_id, atom_id, rank_score=0.94, rank_position=1)
+
+        resp = client.get(f"/runs/{run_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["run_id"] == run_id
+        assert body["application_id"] == app_id
+        assert body["company"] == "Acme Corp"
+        assert body["status"] == "success"
+        assert len(body["selection"]) == 1
+        assert body["selection"][0]["atom_id"] == atom_id
+        assert body["selection"][0]["rank_score"] == 0.94
+        assert body["selection"][0]["rank_position"] == 1
+        assert body["outputs"]["resume_pdf_path"] == "/path/to/resume.pdf"
+        assert body["outputs"]["cover_letter_pdf_path"] == "/path/to/cover.pdf"
+
+    def test_get_run_detail_404(self, client):
+        """Non-existent run_id. Assert 404."""
+        resp = client.get(f"/runs/{str(uuid.uuid4())}")
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Run not found"
+
+    def test_get_run_detail_json_columns_parsed(self, client, tmp_db):
+        """Insert run with JSON string in timing_breakdown. Assert parsed as dict."""
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(
+            tmp_db, run_id, app_id,
+            timing_breakdown='{"retrieval": 1.2, "composition": 2.5}',
+        )
+
+        resp = client.get(f"/runs/{run_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert isinstance(body["timing_breakdown"], dict)
+        assert body["timing_breakdown"]["retrieval"] == 1.2
+
+    def test_get_run_detail_failed_includes_reason(self, client, tmp_db):
+        """Insert failed run with failure_reason. Assert in response."""
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, run_id, app_id, status="failed", failure_reason="LLM timeout")
+
+        resp = client.get(f"/runs/{run_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["failure_reason"] == "LLM timeout"
+
+
+# ── Integration: POST /runs/{run_id}/abort ───────────────────────────────────
+
+class TestAbortRun:
+    def test_abort_run_success(self, client, tmp_db):
+        """In-progress run. Abort. Assert 200, status=aborted, DB updated."""
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, run_id, app_id, status="in_progress", ended_at=None)
+
+        resp = client.post(f"/runs/{run_id}/abort")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "aborted"
+        assert body["run_id"] == run_id
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT status, ended_at FROM runs WHERE run_id = ?", (run_id,)
+        ).fetchone()
+        conn.close()
+        assert row[0] == "aborted"
+        assert row[1] is not None
+
+    def test_abort_run_not_in_progress(self, client, tmp_db):
+        """Success run. Abort. Assert 409 with current status in detail."""
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, run_id, app_id, status="success")
+
+        resp = client.post(f"/runs/{run_id}/abort")
+        assert resp.status_code == 409
+        assert "success" in resp.json()["detail"]
+
+    def test_abort_run_404(self, client):
+        """Non-existent run_id. Assert 404."""
+        resp = client.post(f"/runs/{str(uuid.uuid4())}/abort")
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Run not found"
+
+
+# ── Pydantic response model validation ──────────────────────────────────────
+
+class TestResponseModelsValidate:
+    def test_response_models_validate(self, client, tmp_db):
+        """For each endpoint, validate raw JSON response against Pydantic model."""
+        from server.models import RunListResponse, RunDetailResponse, RunAbortResponse
+
+        app_id = str(uuid.uuid4())
+        run_id = str(uuid.uuid4())
+        _insert_application(tmp_db, app_id)
+        _insert_run(tmp_db, run_id, app_id, status="in_progress", ended_at=None)
+
+        # GET /runs
+        resp = client.get("/runs")
+        assert resp.status_code == 200
+        RunListResponse(**resp.json())
+
+        # GET /runs/{run_id}
+        resp = client.get(f"/runs/{run_id}")
+        assert resp.status_code == 200
+        RunDetailResponse(**resp.json())
+
+        # POST /runs/{run_id}/abort
+        resp = client.post(f"/runs/{run_id}/abort")
+        assert resp.status_code == 200
+        RunAbortResponse(**resp.json())
