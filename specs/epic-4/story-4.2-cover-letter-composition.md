@@ -25,13 +25,13 @@ This story adds `compose_cover_letter()` to `pipeline/composer.py` and creates t
 - **`compose_cover_letter()` signature**: accepts `analysis` (confirmed application_analysis dict), `atoms` (selected atom dicts), `claude_cli` override. Returns `CoverLetterJSON` or raises `CompositionError`.
 - **Must-haves cross-reference**: at least one body paragraph must have a `must_haves_addressed` entry that matches an item in `analysis["must_haves"]`. The matching is case-insensitive substring containment --- the paragraph's `must_haves_addressed` entry does not need to be an exact string match, but must be a recognizable reference to a must-have from the analysis.
 - **Word counting**: same `len(text.split())` approach as resume composition for consistency.
-- **Pydantic models**: `CoverLetterJSON`, `CoverLetterRecipient`, `CoverLetterOpening`, `CoverLetterBody`, `CoverLetterClosing`. All defined in `pipeline/composer.py` alongside the resume models.
+- **Pydantic models**: `CoverLetterJSON`, `CoverLetterRecipient`, `CoverLetterOpening`, `CoverLetterBodyParagraph`, `CoverLetterClosing`. All defined in `pipeline/models/composition.py` (created by Story 1.2). The `compose_cover_letter()` function in `pipeline/composer.py` imports these models — it does not redefine them.
 - **Reuses `CompositionError`** from story 4.1 with the same diagnostic attributes.
 
 ### Key files
 
 - `prompts/cover_letter_composer_v1.md` --- versioned prompt with YAML frontmatter, input variables, output schema, constraints, and few-shot example.
-- `pipeline/composer.py` --- add `compose_cover_letter()`, `CoverLetterJSON` and sub-models.
+- `pipeline/composer.py` --- add `compose_cover_letter()`. Models imported from `pipeline.models.composition` (Story 1.2).
 - `tests/fixtures/cover_letter_response.json` --- valid LLM response fixture.
 
 ## Acceptance Criteria
@@ -100,5 +100,5 @@ This story adds `compose_cover_letter()` to `pipeline/composer.py` and creates t
 ## Files to Create/Modify
 
 - `prompts/cover_letter_composer_v1.md` --- Cover letter composition prompt with YAML frontmatter, constraints, schema, and few-shot example (create)
-- `pipeline/composer.py` --- Add `compose_cover_letter()`, `CoverLetterJSON` and sub-models (modify)
+- `pipeline/composer.py` --- Add `compose_cover_letter()` function. Imports `CoverLetterJSON` and sub-models from `pipeline.models.composition` (Story 1.2). Does NOT redefine them (modify)
 - `tests/fixtures/cover_letter_response.json` --- Valid cover letter composition LLM response fixture (create)

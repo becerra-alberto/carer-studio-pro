@@ -21,7 +21,7 @@ HITL Gate C is the third and final human review gate in the generation pipeline.
 1. **Quality review** -- Displays lint results, keyword coverage, must-have coverage, and any warnings/failures so the operator can assess output quality at a glance.
 2. **Override gate** -- If the linter reported failures (even after the single-pass repair loop), Gate C allows the operator to override and proceed with rendering anyway, or abort. Overrides are logged.
 
-Gate C is implemented by extending `pipeline/hitl.py` (which does not yet exist as a Phase 2 module -- it will be created here, or extend the existing `pipeline/review.py` pattern) with a `display_generation_review()` function.
+Gate C is implemented by extending `pipeline/hitl.py` (created by Story 2.2 with Gate A, extended by Story 3.4 with Gate B) with a `display_generation_review()` function.
 
 **Display format** (from PRD):
 
@@ -63,7 +63,7 @@ Uncovered:        [list or "none"]
 - `Settings` (for lint thresholds to display alongside scores)
 
 **Key files:**
-- `pipeline/hitl.py` -- New Phase 2 HITL module (separate from Phase 1's `pipeline/review.py` which handles atom review)
+- `pipeline/hitl.py` -- Phase 2 HITL module created by Story 2.2 (Gate A), extended by Story 3.4 (Gate B). This story adds Gate C (separate from Phase 1's `pipeline/review.py` which handles atom review)
 - `pipeline/linter.py` -- Provides `LintResult` (Story 5.1)
 - `pipeline/renderer.py` -- Provides `populate_template()` for preview (Story 5.2)
 

@@ -30,7 +30,7 @@ The scoring pipeline evaluates every eligible atom (those with `review_status='a
 
 **Multipliers (applied after weighted sum):**
 5. `recency_multiplier` -- `atom.recency_score` (0.0-1.0, default 0.5 if NULL). Applied as a tiebreaker multiplier.
-6. `diversity_penalty` -- Exponential decay `0.8^n` where `n` is the zero-indexed count of atoms already selected from the same `role_id`. This prevents all selected atoms clustering around a single role. For atoms with `role_id IS NULL`, each is treated as a unique role (no penalty).
+6. `diversity_penalty` -- Exponential decay `settings.diversity_penalty_factor^n` (default `0.85^n`) where `n` is the zero-indexed count of atoms already selected from the same `role_id`. The base value is read from `Settings.diversity_penalty_factor` (defined in Story 1.3, default 0.85, overridable via `CARER_DIVERSITY_PENALTY_FACTOR`). This prevents all selected atoms clustering around a single role. For atoms with `role_id IS NULL`, each is treated as a unique role (no penalty).
 
 **Final score formula:**
 ```
@@ -90,7 +90,7 @@ These defaults are read from `pipeline/config.py` (`Settings` dataclass, fields 
 ### AC6: Diversity Penalty
 - **Given** 4 atoms sharing `role_id='role-A'`, ranked 1st, 3rd, 5th, 8th by base score
 - **When** diversity penalties are applied during selection
-- **Then** the 1st atom from role-A gets penalty `0.8^0 = 1.0`, the 2nd gets `0.8^1 = 0.8`, the 3rd gets `0.8^2 = 0.64`, the 4th gets `0.8^3 = 0.512`
+- **Then** the 1st atom from role-A gets penalty `0.85^0 = 1.0`, the 2nd gets `0.85^1 = 0.85`, the 3rd gets `0.85^2 = 0.7225`, the 4th gets `0.85^3 = 0.614125` (using `settings.diversity_penalty_factor`, default 0.85)
 
 ### AC7: Eligibility Filter
 - **Given** atoms with `review_status='pending'`, `review_status='rejected'`, or `confidential=1`
@@ -132,7 +132,7 @@ File: `tests/unit/test_retriever.py`
 - `test_leadership_score_leadership_type` -- atom_type='leadership' returns 1.0. **(AC5)**
 - `test_leadership_score_non_leadership_type` -- atom_type='achievement' returns 0.0. **(AC5)**
 - `test_recency_multiplier_null_default` -- recency_score=None returns 0.5. **(AC9)**
-- `test_diversity_penalty_same_role` -- 4 atoms from same role get penalties 1.0, 0.8, 0.64, 0.512. **(AC6)**
+- `test_diversity_penalty_same_role` -- 4 atoms from same role get penalties 1.0, 0.85, 0.7225, 0.614125 (using default diversity_penalty_factor=0.85). **(AC6)**
 - `test_diversity_penalty_null_role_id` -- Atoms with role_id=None each get penalty 1.0 (treated as unique roles). **(AC6)**
 - `test_rank_atoms_deterministic` -- Call rank_atoms() twice with identical DB state and analysis. Assert identical results. **(AC1)**
 - `test_rank_atoms_excludes_non_accepted` -- Atoms with review_status != 'accepted' are absent from results. **(AC7)**

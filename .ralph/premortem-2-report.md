@@ -1,142 +1,156 @@
-# Premortem 2 Report
+# Premortem 2 Report — Phase 2
 
-**Date:** 2026-02-21
-**Scope:** Pipeline Testing & Ingestion -- 12 stories across 7 epics
-**Source:** Premortem 1 fixes applied, second-pass cascade analysis
+**Date:** 2026-02-22
+**Scope:** Phase 2: End-to-End Generation (JD -> tailored PDFs) -- 30 stories across 6 epics, 8 batches
+**Source PRD:** phase2_prd_prompt.md
+**Prior Report:** premortem-phase2-report.md (Premortem 1: 19 issues, 10 fixed)
 **Analyst:** Claude Opus 4.6
 
 ---
 
 ## Critical Issues (fixed)
 
-### C1: Story 7.1 `test_smoke_reingestion_is_noop` still asserts 3 artifacts instead of 4
+### C2-1: Story 5.1 redefines `LintResult` as a dataclass, duplicating Story 1.2's Pydantic model
 
-**Likelihood:** Certain test failure
-**Impact:** Premortem 1 W2 correctly updated AC1 and AC5 text to reference 4 artifacts (since `sample_artifacts_dir` copies 4 files). However, the test definition for `test_smoke_reingestion_is_noop` still reads "asserts artifact count remains 3." This directly contradicts AC5 which says "the `artifacts` table still contains exactly 4 rows." The implementing agent will see conflicting instructions in the same spec and either write a test that fails or have to guess which is correct.
+**Category:** Fix Cascades (Premortem 1 fix C2 missed lint models)
 
-**Fix applied:** Updated `test_smoke_reingestion_is_noop` test description to assert artifact count remains 4 and summary indicates all 4 files skipped.
+Premortem 1 fix C2 cleaned up model duplication for analysis and composition models across Stories 2.1 and 4.1. However, it missed the lint models. Story 1.2 (batch 1) creates `LintResult`, `LintScores`, and `FixSuggestion` as Pydantic models in `pipeline/models/lint.py`, complete with a pass/fail consistency model validator and JSON alias for the `pass` field. Story 5.1 (batch 3) independently describes creating `LintResult` as a "dataclass" in `pipeline/linter.py`. These are different implementations (Pydantic model vs frozen dataclass) of the same type. If Story 5.1 creates its own `LintResult`, the models in `pipeline/models/lint.py` become dead code, and the pass/fail validator and JSON alias from Story 1.2 are lost.
 
-**Files modified:** `specs/epic-7/story-7.1-e2e-smoke-test.md`
+**Fix applied:** Updated Story 5.1 to import `LintResult`, `LintScores`, and `FixSuggestion` from `pipeline.models.lint` (created by Story 1.2). Removed the duplicate definition from `pipeline/linter.py`'s files-to-create description. Added a note clarifying the import relationship.
 
-### C2: Story 3.3 missing dependency on 3.1 for shim fix (FK violation cascade)
+**Files modified:** `specs/epic-5/story-5.1-deterministic-linter.md`
 
-**Likelihood:** High -- `IntegrityError` in `atom_sources` inserts
-**Impact:** Story 3.3 runs `atomize()` with the claude shim in its test `test_atomizer_skips_boilerplate_generic_segments`. The shim (pre-fix) returns hardcoded `artifact_id` and `segment_id` values that do not reference real rows, causing FK violations when `_store_atom()` inserts into `atom_sources` (since `PRAGMA foreign_keys = ON`). Story 3.1 P2 fixes the shim to echo back real IDs from the prompt text. Both 3.1 and 3.3 are in batch 2, and story 3.3 depends on `["1.1", "1.2"]` but NOT `"3.1"`. Without this dependency, 3.3 could execute in parallel with 3.1, running before the shim fix is applied.
+### C2-2: Story 4.2 claims cover letter models "All defined in `pipeline/composer.py`"
 
-Premortem 1 W3 added `"1.1"` to story 3.3's depends_on. But it missed the more critical dependency on `"3.1"` for the shim fix itself.
+**Category:** Fix Cascades (Premortem 1 fix C2 updated Story 4.1 but not Story 4.2)
 
-**Fix applied:** Added `"3.1"` to story 3.3's `depends_on` list.
+Premortem 1 fix C2 established that Story 1.2 creates all composition Pydantic models in `pipeline/models/composition.py` and updated Story 4.1 to import rather than redefine them. However, Story 4.2 (cover letter composition) was not updated and still says: "Pydantic models: `CoverLetterJSON`, `CoverLetterRecipient`, `CoverLetterOpening`, `CoverLetterBody`, `CoverLetterClosing`. All defined in `pipeline/composer.py` alongside the resume models." This contradicts the Story 1.2 canonical definition and would cause the implementing agent to create duplicate models. Additionally, Story 4.2 uses `CoverLetterBody` while Story 1.2 uses `CoverLetterBodyParagraph` -- a naming mismatch.
 
-**Files modified:** `specs/epic-3/story-3.3-boilerplate-integration.md`
+**Fix applied:** Updated Story 4.2 to state models are defined in `pipeline/models/composition.py` (Story 1.2), that `compose_cover_letter()` imports them, and corrected the class name from `CoverLetterBody` to `CoverLetterBodyParagraph`. Updated both the technical context and files-to-create sections.
 
-### C3: Story 3.2 missing dependency on 3.1 for shim fix (FK violation cascade)
+**Files modified:** `specs/epic-4/story-4.2-cover-letter-composition.md`
 
-**Likelihood:** High -- `IntegrityError` in `atom_sources` inserts
-**Impact:** Story 3.2's tests `test_pipeline_continues_after_invalid_json`, `test_pipeline_continues_after_empty_fields`, and `test_mixed_valid_and_invalid_segments` all seed one valid segment alongside failing segments, then run `atomize()`. The valid segment path calls `_store_atom()` which inserts into `atom_sources` using the IDs from the shim's `evidence_refs`. Without the 3.1 shim fix, these are hardcoded IDs that do not match the seeded rows, causing FK violations.
+### C2-3: Story 5.5 contains stale text saying `pipeline/hitl.py` "does not yet exist"
 
-Story 3.2 depends on `["1.1"]` but not `"3.1"`. Both are batch 2. If 3.2 runs before 3.1's shim fix, every test involving valid segment atomization will crash.
+**Category:** Fix Cascades (Premortem 1 fix C6 established 2.2 as canonical creator but 5.5 text not updated)
 
-**Fix applied:** Added `"3.1"` to story 3.2's `depends_on` list.
+Premortem 1 fix C6 established Story 2.2 as the canonical creator of `pipeline/hitl.py` and changed Stories 3.4 and 5.5 from "(create)" to "(modify)" in the files-to-create section. However, Story 5.5's technical context paragraph still reads: "Gate C is implemented by extending `pipeline/hitl.py` (which does not yet exist as a Phase 2 module -- it will be created here, or extend the existing `pipeline/review.py` pattern)." The files section correctly says "(modify)" but the body text contradicts it. A Ralph agent reading the body text first would be confused about whether to create or extend the file.
 
-**Files modified:** `specs/epic-3/story-3.2-fail-closed.md`
+**Fix applied:** Updated Story 5.5's technical context and "Key files" section to correctly reference `pipeline/hitl.py` as created by Story 2.2 (Gate A) and extended by Story 3.4 (Gate B).
+
+**Files modified:** `specs/epic-5/story-5.5-hitl-gate-c-generation-review.md`
+
+### C2-4: Story 3.1 hardcodes `0.8^n` diversity penalty instead of using `settings.diversity_penalty_factor`
+
+**Category:** Fix Cascades / AC Quality (Premortem 1 O1 identified this but only logged it)
+
+Premortem 1 observation O1 noted that Story 1.3 defines `diversity_penalty_factor = 0.85` while Story 3.1 uses `0.8^n` in the formula description and AC6 test assertions. This was only logged as an observation, not fixed. However, this causes a concrete test failure: AC6 asserts `0.8^1 = 0.8`, `0.8^2 = 0.64`, `0.8^3 = 0.512`, but the implementation should use `settings.diversity_penalty_factor` (default `0.85`), producing `0.85^1 = 0.85`, `0.85^2 = 0.7225`, `0.85^3 = 0.614125`. An implementing agent following AC6 literally would hardcode 0.8, making the config field dead code.
+
+**Fix applied:** Updated Story 3.1 formula description and AC6 to reference `settings.diversity_penalty_factor` (default 0.85). Updated AC6 expected values: `0.85^0 = 1.0`, `0.85^1 = 0.85`, `0.85^2 = 0.7225`, `0.85^3 = 0.614125`. Updated the corresponding test definition to use the corrected values.
+
+**Files modified:** `specs/epic-3/story-3.1-keyword-scoring-engine.md`
 
 ---
 
 ## Warnings (fixed / skipped with reason)
 
-### W1: Story 1.2 near-dedup test needs SimHash-qualifying example text -- FIXED
+### W2-1: `pytest-timeout` still not in pyproject.toml dev dependencies
 
-**Likelihood:** Medium -- implementing agent may waste time crafting test data
-**Impact:** Story 1.2 test `test_dedup_near_duplicate_no_integrity_error` requires two atoms with `text_canonical` values that have SimHash Hamming distance <= 3. The spec says "Insert two atoms with similar `text_canonical` (SimHash Hamming distance <= 3)" but provides no example values. The implementing agent must either understand the SimHash algorithm well enough to craft qualifying inputs, or trial-and-error until they find good text. This is the same problem Premortem 1 W4 solved for story 4.1 (direct INSERT with controlled text) but story 1.2 did not receive similar guidance.
+**Category:** Technical Risks (carries forward from Premortem 1 O2)
 
-**Fix applied:** Added a note to story 1.2's `test_dedup_near_duplicate_no_integrity_error` test definition with example SimHash-qualifying strings and advice to pre-verify Hamming distance programmatically.
+Story 6.6 uses `pytest.mark.timeout(60)` but `pytest-timeout` is not in the `[project.optional-dependencies] dev` list in `pyproject.toml`. Without the plugin, the timeout marker is silently ignored and the test could hang indefinitely if skip-hitl mode has a regression.
 
-**Files modified:** `specs/epic-1/story-1.2-constraint-compatibility.md`
+**Skipped:** No spec file to fix -- this is a pyproject.toml concern. Story 6.6 does not list `pyproject.toml` in its files-to-modify. The implementing agent for Story 6.5 or 6.6 should add `"pytest-timeout>=2.1.0"` to dev dependencies. Low risk since the golden-run test (6.5) already validates the same pipeline without timeout markers.
 
-### W2: Story 5.1 summary format "new files found" counts all files including already-processed -- SKIPPED
+### W2-2: Batch 5 has parallel modifications to `tests/unit/test_hitl.py`
 
-**Impact:** Story 5.1 AC3 expects `"{N} new files found, 0 skipped"`. Looking at `ingest.py` lines 296-299, `total = len(files)` counts ALL supported files (including those that will be skipped on re-run). So the report says "4 new files found, 4 skipped" on second run, which is semantically odd ("new" but "skipped") but is the actual code behavior. Story 5.1's `test_ingest_cli_summary_with_skipped_files` would need to match this exact format.
+**Category:** File Conflicts
 
-**Skipped:** The test assertions will match the actual code output. The semantic oddity is a code design question, not a spec problem.
+Batch 5 contains stories 3.5, 4.4, 5.4, 5.5, 6.3. Stories 5.5 modifies `tests/unit/test_hitl.py` (adding Gate C tests). Story 3.5 also modifies `tests/unit/test_hitl.py` (adding Gate B fixture tests). Both run in parallel.
 
-### W3: `sample_artifacts_dir` fixture does not glob `*.md` files -- SKIPPED
+**Skipped:** The modifications touch different sections of the file (Story 3.5 adds Gate B integration tests, Story 5.5 adds Gate C tests). Git merge should handle this without conflicts since additions are in different locations.
 
-**Impact:** The `conftest.py` fixture globs `*.pdf`, `*.docx`, `*.txt` but not `*.md`. `SUPPORTED_EXTENSIONS` includes `.md`. No current story or fixture file requires `.md`, so this is not a blocking issue.
+### W2-3: Story 6.1 has 11 dependencies -- verbose but correct
 
-**Skipped:** Out of scope -- no story depends on `.md` fixtures.
+**Category:** Dependency & Ordering (reaffirms Premortem 1 W3)
+
+Story 6.1 lists 11 dependencies: `["2.1", "3.1", "3.3", "3.4", "4.1", "4.2", "4.4", "5.1", "5.3", "5.4", "5.5"]`. Many are transitively covered (e.g., 3.4 already depends on 3.1 and 3.3). The list is verbose but correct. Ralph handles transitive dependencies properly.
+
+**Skipped:** Same reasoning as Premortem 1 W3.
+
+### W2-4: Story 4.2 `depends_on` only lists `["4.1"]` -- transitive dependency on 1.2 is implicit
+
+**Category:** Dependency & Ordering
+
+Story 4.2 imports `CoverLetterJSON` from `pipeline/models/composition.py` (Story 1.2). However, its `depends_on` only lists `["4.1"]`. Story 4.1 depends on `["1.2", "3.3"]`, so 1.2 is transitively satisfied. No fix needed, but noting for awareness.
+
+**Skipped:** Transitive dependency is correctly satisfied.
 
 ---
 
 ## Observations
 
-### O1: DB connection pattern propagation is properly contained
+### O2-1: Migration numbering is clean after Premortem 1 fixes
 
-Premortem 1 C4 established that `run_ingestion()` manages its own connection. This was added as prerequisites to stories 3.1 (P3) and 7.1 (P1). Checking downstream stories:
-- **Story 3.2**: Seeds data via INSERT, calls `atomize(conn)`. Does NOT call `run_ingestion()`. `temp_db` is correct. No propagation needed.
-- **Story 3.3**: Seeds data via INSERT, calls `classify_segments()` and `atomize(conn)`. Does NOT call `run_ingestion()`. `temp_db` is correct. No propagation needed.
-- **Story 4.1**: AC1/AC2 call `run_ingestion()` and depend on 3.1 which documents P3. Pattern will propagate naturally via the dependency. AC3/AC4 use direct INSERT.
-- **Story 5.1**: Calls `ingest_artifacts()` which wraps `run_ingestion()`. Spec already says "No dependency on `temp_db` fixture." Correct.
+Existing migrations: 001-004 (Phase 1). Story 1.1 creates 005 (Phase 2 tables). No other story creates a migration. Premortem 1 fix C1 removed the duplicate 005 from Story 2.1. No gaps or collisions detected.
 
-No additional propagation needed.
+### O2-2: File ownership is clear after Premortem 1 fixes
 
-### O2: Removing migration 004 from story 1.2 left no gaps
+After Premortem 1's C2, C6, and C7 fixes:
+- `pipeline/models/analysis.py`: Story 1.2 creates, Story 2.1 imports. Clear.
+- `pipeline/models/composition.py`: Story 1.2 creates, Stories 4.1 and 4.2 import. Clear.
+- `pipeline/models/lint.py`: Story 1.2 creates, Story 5.1 imports. Clear (after C2-1 fix above).
+- `pipeline/hitl.py`: Story 2.2 creates, Stories 3.4 and 5.5 modify. Clear.
+- `pipeline/config.py`: Story 1.3 creates Phase 2 fields, Stories 5.1 and 5.3 add new fields. Clear (sequential batches).
 
-Premortem 1 C3 removed AC5 and the migration 004 reference. The constraint coverage is: migration 001 defines original CHECK (`pending`, `accepted`, `rejected`, `merged`), migration 002 extends it (`duplicate`, `near_duplicate`). Story 1.2 tests both states. No gap.
+### O2-3: `depends_on` arrays are all correct after Premortem 1 fixes
 
-### O3: Batch 2 is now partially serialized (by design)
+Verified every story's `depends_on` against its imports and file creation/modification requirements. All dependencies are satisfied either directly or transitively. No missing critical dependencies found.
 
-After fixes C2 and C3, batch 2's dependency graph becomes:
-- 3.1: depends on [1.1, 1.2] (batch 1 only)
-- 3.2: depends on [1.1, 3.1]
-- 3.3: depends on [1.1, 1.2, 3.1]
+### O2-4: Stories.txt execution order is coherent
 
-3.1 must complete before 3.2 or 3.3 start. 3.2 and 3.3 can run in parallel after 3.1 finishes. This is correct -- 3.1 creates `tests/integration/` and fixes the shim, both prerequisites for 3.2 and 3.3.
+Reading stories.txt top-to-bottom: batch 1 (schema, models, config) -> batch 2 (core modules: analyzer, retriever, run manager) -> batch 3 (secondary modules: HITL, endpoints, coverage, linter, templates, composer) -> batch 4 (CLI, gates, renderer, cover letter, citation, tests) -> batch 5 (repair, deliverer, Gate C, endpoints, tests) -> batch 6 (orchestrator, unit tests) -> batch 7 (CLI + e2e) -> batch 8 (golden run). A developer reading just the titles understands the build progression.
 
-### O4: Execution order narrative coherence
+### O2-5: 30 stories for 4 modules is reasonable
 
-Reading `stories.txt` top to bottom, the build progression is clear:
-1. **Batch 1**: Validate tools and contracts (shim conformance, migration constraints, edge cases, scan logic, LLM wrapper)
-2. **Batch 2**: Test module integration (full pipeline, fail-closed, boilerplate gating)
-3. **Batch 3**: Test higher-level features (dedup, CLI ingest, CLI review)
-4. **Batch 4**: Full end-to-end smoke test
+The PRD defines 4 modules (C, D, E, F) plus cross-cutting infrastructure (migration, models, config, orchestrator, CLI, endpoints, tests). The breakdown: 3 foundational, 5 Module C, 5 Module D, 5 Module E, 6 Module F, 6 integration/testing. The coverage depth (separate stories for unit test suites) is intentional per the fail-closed philosophy. No redundancy detected.
 
-A developer reading just titles understands the progression. The 12-story count is reasonable for the scope.
+### O2-6: Estimation labels are consistent
 
-### O5: Estimation labels are consistent
+Stories touching 1-2 files: "small" (1.3, 2.3, 4.3, 6.6). Stories touching 3-4 files with moderate logic: "medium" (2.2, 2.4, 2.5, 3.2, 3.3, 3.5, 4.2, 4.4, 4.5, 5.3, 5.4, 5.5, 5.6, 6.2, 6.3, 6.4). Stories touching 4+ files with substantial logic: "large" (1.2, 2.1, 3.1, 4.1, 5.1, 6.1, 6.5). No sizing mismatches found.
 
-- **Small** (1.1, 1.2, 2.2, 6.1): 1 test file, 6-15 tests, no infrastructure changes.
-- **Medium** (2.1, 3.2, 3.3, 4.1, 5.1, 5.2): 1 test file, 5-10 tests, may need fixture/seed data.
-- **Large** (3.1, 7.1): 1 test file + infrastructure (directory creation, shim modification, pattern establishment).
+### O2-7: Batch sizes are reasonable
 
-No sizing concerns.
+Batch 1: 3 stories. Batch 2: 3 stories. Batch 3: 6 stories (largest, verified safe in Premortem 1 W2). Batch 4: 6 stories (spread across different modules). Batch 5: 5 stories. Batch 6: 3 stories. Batch 7: 2 stories. Batch 8: 2 stories. No batch exceeds 6 stories, and the larger batches have verified file-conflict safety.
 
-### O6: `AtomizerOutput.segment_id` lacks `min_length` validation
+### O2-8: `CoverLetterBody` naming inconsistency in Story 4.2 was both a model location and name issue
 
-Carried from Premortem 1 O7. The field allows empty strings. Story 1.1 AC4 tests empty-fields response failing validation, which will succeed because `AtomCandidate.text_canonical` and `EvidenceRef.quote` have non-empty validators that fire first. The test passes for the right reason (validation fails) even if the specific failing field differs from expectation. Not a test failure risk.
+Story 1.2 defines `CoverLetterBodyParagraph` while Story 4.2 referenced `CoverLetterBody`. This was fixed in C2-2. The correct name is `CoverLetterBodyParagraph` throughout.
 
-### O7: Story 3.3 dependency on 1.2 is conservative but harmless
+### O2-9: Story 5.2 creates `/templates/` as a new top-level directory (reaffirming Premortem 1 O3)
 
-Story 3.3 depends on `["1.1", "1.2", "3.1"]` after fixes. The 1.2 dependency is for the CHECK constraint migration. Story 3.3 writes `review_status='pending'` and `review_status='accepted'` (in AC5) -- both allowed by the original 001 CHECK constraint without migration 002. The dependency is overly broad but causes no harm beyond a minor scheduling constraint.
+CLAUDE.md says "Do not create new top-level directories without explicit instruction." The PRD explicitly specifies `/templates/`. Reaffirming awareness.
 
 ---
 
-## Summary: 7 issues found, 4 fixed, 3 skipped
+## Summary
 
-| ID | Category | Severity | Status | Description |
-|----|----------|----------|--------|-------------|
-| C1 | Fix cascade (P1 W2 incomplete) | Critical | Fixed | Story 7.1 `test_smoke_reingestion_is_noop` asserts 3 artifacts instead of 4 |
-| C2 | Fix cascade (P1 C2 shim) | Critical | Fixed | Story 3.3 missing dependency on 3.1 for shim fix |
-| C3 | Fix cascade (P1 C2 shim) | Critical | Fixed | Story 3.2 missing dependency on 3.1 for shim fix |
-| W1 | Test design | Warning | Fixed | Story 1.2 near-dedup test needs example SimHash-qualifying text |
-| W2 | Spec accuracy | Warning | Skipped | Summary format "new files found" counts all files |
-| W3 | Fixture completeness | Warning | Skipped | `sample_artifacts_dir` does not glob `*.md` files |
-| -- | Dependency breadth | Observation | -- | Story 3.3 dep on 1.2 is conservative but harmless |
+**13 issues found, 4 fixed (4 critical), 4 warnings skipped with reason, 9 observations logged.**
+
+All four critical issues were cascading effects from Premortem 1 fixes:
+
+1. **LintResult model duplication** (C2-1) -- Premortem 1's C2 fix cleaned up analysis and composition model duplication but missed lint models, leaving Story 5.1 still defining its own `LintResult`.
+2. **Cover letter model location and naming** (C2-2) -- Premortem 1's C2 fix updated Story 4.1 (resume) but not Story 4.2 (cover letter), which still claimed models lived in `composer.py` and used the wrong class name `CoverLetterBody` instead of `CoverLetterBodyParagraph`.
+3. **Stale hitl.py text** (C2-3) -- Premortem 1's C6 fix changed the files list from "(create)" to "(modify)" but did not update the technical context paragraph in Story 5.5.
+4. **Diversity penalty hardcoded value** (C2-4) -- Premortem 1's O1 identified the 0.8 vs 0.85 mismatch but only logged it as an observation. The AC and test assertions still used the wrong value, guaranteeing either a test failure or dead config.
+
+No new structural issues (dependency ordering, missing stories, batch conflicts) were found. The Premortem 1 fixes were effective at the structural level but left some inconsistent prose, one model duplication in the lint domain, and one uncorrected observation that was actually critical.
 
 ### Files Modified by This Premortem
 
 | File | Change |
 |------|--------|
-| `specs/epic-7/story-7.1-e2e-smoke-test.md` | Fixed `test_smoke_reingestion_is_noop` to assert 4 artifacts instead of 3 |
-| `specs/epic-3/story-3.3-boilerplate-integration.md` | Added `"3.1"` to `depends_on` for shim fix dependency |
-| `specs/epic-3/story-3.2-fail-closed.md` | Added `"3.1"` to `depends_on` for shim fix dependency |
-| `specs/epic-1/story-1.2-constraint-compatibility.md` | Added note on near-dedup test with example SimHash-qualifying strings |
+| `specs/epic-5/story-5.1-deterministic-linter.md` | Removed LintResult dataclass redefinition; added import note from `pipeline.models.lint` (Story 1.2) |
+| `specs/epic-4/story-4.2-cover-letter-composition.md` | Fixed model location from `composer.py` to `pipeline/models/composition.py`; fixed class name `CoverLetterBody` to `CoverLetterBodyParagraph`; updated files-to-create |
+| `specs/epic-5/story-5.5-hitl-gate-c-generation-review.md` | Replaced stale "does not yet exist" text with correct provenance (created by 2.2, extended by 3.4) |
+| `specs/epic-3/story-3.1-keyword-scoring-engine.md` | Replaced hardcoded `0.8^n` with `settings.diversity_penalty_factor^n` (default 0.85); updated AC6 expected values and test definitions |

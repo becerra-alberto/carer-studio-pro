@@ -18,7 +18,9 @@ As a pipeline operator, I want a fully deterministic linter that validates compo
 ## Technical Context
 The linter runs after Module E composition and before Module F rendering. It is the first deterministic quality gate in the generation pipeline. No LLM calls are made -- all checks are pure Python operating on the composed JSON structures and the confirmed `application_analysis` record.
 
-The linter implements `lint_outputs()` which accepts a resume JSON dict, a cover letter JSON dict, and an `application_analysis` record (for keyword list). It returns a `LintResult` dataclass matching the PRD schema: `pass` (bool), `scores` (dict), `failures` (list[str]), `warnings` (list[str]), and `fix_suggestions` (list[dict]).
+The linter implements `lint_outputs()` which accepts a resume JSON dict, a cover letter JSON dict, and an `application_analysis` record (for keyword list). It returns a `LintResult` Pydantic model instance (defined in `pipeline/models/lint.py` by Story 1.2) matching the PRD schema: `pass` (bool), `scores` (LintScores), `failures` (list[str]), `warnings` (list[str]), and `fix_suggestions` (list[FixSuggestion]).
+
+**Note:** The `LintResult`, `LintScores`, and `FixSuggestion` Pydantic models are created by Story 1.2 in `pipeline/models/lint.py`. This story imports them — it does not recreate them. The linter module (`pipeline/linter.py`) imports from `pipeline.models.lint`.
 
 **Lint checks implemented:**
 
@@ -132,7 +134,7 @@ All threshold values are read from `Settings` (via `pipeline/config.py`). The li
 - `test_fixture_resume_lints_deterministically` -- Load `tests/fixtures/linter_resume.json` and run lint twice. Assert identical results both times.
 
 ## Files to Create/Modify
-- `pipeline/linter.py` -- New module: `lint_outputs()`, `LintResult` dataclass, all check functions (`_check_keyword_coverage`, `_check_quantification_rate`, `_check_repetition`, `_check_length_estimate`, `_check_section_completeness`, `_check_bullet_length`, `_check_readability`), syllable heuristic `_count_syllables()`, Flesch-Kincaid calculator (create)
+- `pipeline/linter.py` -- New module: `lint_outputs()` function and all check functions (`_check_keyword_coverage`, `_check_quantification_rate`, `_check_repetition`, `_check_length_estimate`, `_check_section_completeness`, `_check_bullet_length`, `_check_readability`), syllable heuristic `_count_syllables()`, Flesch-Kincaid calculator. Imports `LintResult`, `LintScores`, `FixSuggestion` from `pipeline.models.lint` (Story 1.2) — does NOT redefine them (create)
 - `pipeline/config.py` -- Uses threshold fields already defined by Story 1.3: `keyword_coverage_threshold` (0.70), `quantification_rate_threshold` (0.50), `max_resume_pages` (2), `max_cover_letter_pages` (1), `readability_max_grade` (14.0). Add two new fields not in Story 1.3: `lint_max_bullet_words` (int, default 25, env `CARER_LINT_MAX_BULLET_WORDS`), `lint_words_per_page` (int, default 300, env `CARER_LINT_WORDS_PER_PAGE`) (modify)
 - `tests/unit/test_linter.py` -- Unit tests for all lint checks and edge cases (create)
 - `tests/fixtures/linter_resume.json` -- Fixture resume JSON with known keyword coverage, quantification rate, bullet lengths, and word count for deterministic test assertions (create)
