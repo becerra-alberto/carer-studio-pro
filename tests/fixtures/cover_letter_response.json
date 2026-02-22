@@ -1,0 +1,27 @@
+{
+  "recipient": {
+    "name": "Hiring Manager",
+    "title": "",
+    "company": "PayCore"
+  },
+  "opening": {
+    "text": "I am excited to apply for the Senior Backend Engineer role at PayCore. My decade of experience building distributed systems and payment infrastructure positions me well to contribute to your core payments team and help deliver the reliability your platform demands.",
+    "atom_ids": ["atom-uuid-001", "atom-uuid-002"]
+  },
+  "body_paragraphs": [
+    {
+      "text": "At Acme Corp I led the migration of twelve microservices to Kubernetes cutting deploy time by forty percent while maintaining high availability. This experience with distributed systems architecture and container orchestration aligns directly with PayCore's need for engineers who can build and maintain resilient payment pipelines at scale.",
+      "atom_ids": ["atom-uuid-001"],
+      "must_haves_addressed": ["distributed systems"]
+    },
+    {
+      "text": "I bring strong Python engineering skills honed across multiple backend systems serving millions of requests daily. Combined with deep experience in PostgreSQL and AWS infrastructure I am well equipped to build the APIs and services that power PayCore's payment processing platform and meet the team's demanding reliability requirements.",
+      "atom_ids": ["atom-uuid-002"],
+      "must_haves_addressed": ["Python", "PostgreSQL", "AWS"]
+    }
+  ],
+  "closing": {
+    "text": "I welcome the opportunity to discuss how my distributed systems background and Python expertise can contribute to PayCore's growth and success. Thank you for your consideration.",
+    "atom_ids": ["atom-uuid-001", "atom-uuid-002"]
+  }
+}
