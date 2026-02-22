@@ -1,0 +1,34 @@
+{
+  "role_archetype": "engineering",
+  "seniority_level": "senior",
+  "rubric": {
+    "keyword_coverage": 0.40,
+    "domain_fit": 0.30,
+    "impact": 0.20,
+    "leadership": 0.10
+  },
+  "must_haves": [
+    "5+ years of backend engineering experience",
+    "Proficiency in Python or Go",
+    "Distributed systems and microservices architecture experience",
+    "PostgreSQL database experience",
+    "AWS cloud platform experience"
+  ],
+  "nice_to_haves": [
+    "Kafka or message queue experience",
+    "Prior fintech or payments experience"
+  ],
+  "keywords": [
+    "Python",
+    "Go",
+    "distributed systems",
+    "microservices",
+    "PostgreSQL",
+    "AWS",
+    "REST API",
+    "payment processing",
+    "fintech"
+  ],
+  "company_context": "PayCore is a Series B fintech startup processing over $500M in annual transactions. The company builds payment processing APIs serving high-volume traffic for merchants and consumers.",
+  "role_summary": "The Senior Backend Engineer will design and build the APIs and services powering PayCore's core payment processing platform. The role involves building resilient, high-throughput payment pipelines and collaborating cross-functionally on new payment product features."
+}
