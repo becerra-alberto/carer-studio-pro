@@ -30,6 +30,17 @@ class LLMParseError(Exception):
     """Raised when the LLM output cannot be parsed as valid JSON."""
 
 
+def _strip_yaml_frontmatter(text: str) -> str:
+    """Strip YAML frontmatter (between --- markers) from prompt text.
+
+    Frontmatter is registry metadata, not prompt content for the LLM.
+    """
+    match = re.match(r"\A---\n.*?\n---\n", text, re.DOTALL)
+    if match:
+        return text[match.end():]
+    return text
+
+
 def load_prompt(name: str) -> tuple[str, str, str]:
     """Load a prompt template file and return (template, file_path, file_hash).
 
@@ -38,13 +49,16 @@ def load_prompt(name: str) -> tuple[str, str, str]:
 
     Returns:
         Tuple of (template_text, absolute_file_path, sha256_hex_hash).
+        The hash covers the full file (including frontmatter) for version tracking.
+        The template has frontmatter stripped.
     """
     path = PROMPTS_DIR / name
     if not path.is_file():
         raise FileNotFoundError(f"Prompt file not found: {path}")
     content = path.read_text(encoding="utf-8")
     file_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    return content, str(path), file_hash
+    template = _strip_yaml_frontmatter(content)
+    return template, str(path), file_hash
 
 
 def interpolate(template: str, variables: dict[str, str]) -> str:
@@ -68,6 +82,7 @@ def invoke(
     variables: dict[str, str],
     *,
     claude_cli: str | None = None,
+    json_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Load a prompt, interpolate variables, invoke claude -p, parse JSON output.
 
@@ -76,6 +91,8 @@ def invoke(
         variables: Variables to interpolate into the template.
         claude_cli: Path to the claude CLI binary. Defaults to CLAUDE_CLI_PATH
                     env var, falling back to 'claude'.
+        json_schema: Optional JSON schema dict. When provided, passed via
+                     --json-schema to force structured JSON output from claude.
 
     Returns:
         Parsed JSON dict from the LLM response.
@@ -92,8 +109,11 @@ def invoke(
     start = time.monotonic()
     temp_path = ""
     try:
+        cmd = [cli, "-p", prompt, "--no-session-persistence"]
+        if json_schema is not None:
+            cmd.extend(["--json-schema", json.dumps(json_schema)])
         result = subprocess.run(
-            [cli, "-p", prompt],
+            cmd,
             capture_output=True,
             text=True,
             timeout=300,
@@ -124,8 +144,14 @@ def invoke(
                 f"claude -p exited with code {result.returncode}: {result.stderr}"
             )
 
+        # claude -p wraps output in markdown code fences — strip them
+        raw = result.stdout.strip()
+        raw = re.sub(r"^```(?:json)?\s*\n", "", raw)
+        raw = re.sub(r"\n```\s*$", "", raw)
+        raw = raw.strip()
+
         try:
-            parsed = json.loads(result.stdout)
+            parsed = json.loads(raw)
         except json.JSONDecodeError as exc:
             raise LLMParseError(
                 f"Failed to parse LLM output as JSON: {exc}"

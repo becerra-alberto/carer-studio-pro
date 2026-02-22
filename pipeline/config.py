@@ -29,8 +29,8 @@ def _env_int(key: str, default: int) -> int:
 class Settings:
     """Centralised application settings backed by environment variables."""
 
-    db_path: str = field(default_factory=lambda: _env("CARER_DB_PATH", "~/Documents/JobApps/pipeline.db"))
-    inbox_path: str = field(default_factory=lambda: _env("CARER_INBOX_PATH", "~/Documents/JobApps/inbox/artifacts/"))
+    db_path: str = field(default_factory=lambda: _env("CARER_DB_PATH", "data/pipeline.db"))
+    inbox_path: str = field(default_factory=lambda: _env("CARER_INBOX_PATH", "user_docs/"))
     server_port: int = field(default_factory=lambda: _env_int("CARER_SERVER_PORT", 8099))
     log_level: str = field(default_factory=lambda: _env("CARER_LOG_LEVEL", "INFO"))
     debug: bool = field(default_factory=lambda: _env_bool("CARER_DEBUG", False))

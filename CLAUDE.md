@@ -12,7 +12,21 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 - Fail closed. Bad output is never silently written. Errors always surfaced.
 - Pipeline must complete end-to-end in under 5 minutes (later phases).
 
-**Phase 1 scope:** Chrome extension (JD capture) + document ingestion pipeline only. Do not scaffold, stub, or create placeholders for Phase 2+ features (JD analysis, atom ranking, composition, PDF rendering, embeddings, form-filling, cloud services).
+**Current phase:** Phase 2 (Modules C–F). Phase 1 (36 stories) is complete and merged.
+
+## Phase Roadmap
+
+| Phase | Modules | Status | Summary |
+|-------|---------|--------|---------|
+| 1 | A (JD Capture), B (Document Ingestion) | Complete | Chrome extension + ingestion pipeline, 36 stories |
+| 2 | C (JD Analyzer), D (Retriever v1), E (Composer), F (Linter/Renderer) | In Progress | End-to-end generation: JD → tailored PDFs |
+| 3 | G (Embedding Index & Hybrid Retrieval), H (Regression Harness) | Planned | Semantic retrieval + golden-set regression testing |
+| 4 | I (Speed/Caching), J (Application Intelligence), K (Search Dashboard) | Planned | Performance, analytics, and UX polish |
+| 5 | L (Form Filler), M (ATS Adapters), N (Outreach Assist), O (Feedback Loop) | Planned | Application submission assist + closing the loop |
+
+PRDs: `phase{1-5}_prd_prompt.md` in the repo root.
+
+**Phase scope rule:** Only implement modules in the current phase. Do not scaffold, stub, or create placeholders for future phase features.
 
 ## Repository Structure
 
@@ -24,9 +38,12 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 /tests
   /e2e              # Playwright tests (extension + server)
   /unit             # pytest tests (pipeline)
+  /integration      # Cross-module integration tests (smoke tests)
   /fixtures         # Static test assets: PDF, DOCX, TXT, mock LinkedIn HTML
 /db
   /migrations       # Numbered SQLite migration files: {NNN}_{description}.sql
+/user_docs          # Real career documents (13 files: 11 PDF, 2 MD) — gitignored, not checked in
+/data               # Runtime data directory (pipeline.db lives here) — gitignored
 ```
 
 Do not create new top-level directories without explicit instruction. Shared SQLite schema definitions are the only cross-boundary import between `/pipeline` and `/server`. Extension communicates with server only via HTTP.
@@ -38,7 +55,8 @@ Do not create new top-level directories without explicit instruction. Shared SQL
 start_server                    # Start FastAPI server (default port 8099)
 
 # Ingestion
-ingest_artifacts                # Process career documents from ~/Documents/JobApps/inbox/artifacts/
+ingest_artifacts                # Process career documents from ./user_docs/ (default)
+ingest_artifacts --full         # Full pipeline: ingest → boilerplate → atomize → dedup
 review_atoms                    # Interactive HITL atom review queue
 
 # Tests
@@ -168,7 +186,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 
 ## SQLite Conventions
 
-- Single file at configurable path (default: `data/pipeline.db` relative to repo root; override with `CARER_DB_PATH`).
+- Single file at configurable path (default: `./data/pipeline.db` relative to repo root; override with `CARER_DB_PATH`).
 - All schema changes via numbered migrations in `/db/migrations/` — `{NNN}_{description}.sql`.
 - Server applies pending migrations on startup.
 - No ad-hoc `ALTER TABLE` or `CREATE TABLE` in application code.

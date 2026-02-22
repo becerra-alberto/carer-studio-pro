@@ -28,6 +28,76 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
+# Full pipeline orchestrator
+# ---------------------------------------------------------------------------
+
+def run_full_pipeline(
+    inbox_path: Path,
+    db_path: Path,
+) -> str:
+    """Run the full pipeline: ingest → boilerplate → atomize → dedup.
+
+    Returns a combined summary report string.
+    """
+    from pipeline.atomizer import atomize
+    from pipeline.boilerplate import SegmentInfo, apply_classification_to_db, classify_segments
+    from pipeline.db.migrator import get_connection
+    from pipeline.dedup import run_dedup
+
+    # Stage 1: Ingestion (manages its own connection)
+    ingest_report = run_ingestion(inbox_path, db_path)
+    logger.info("Ingestion: %s", ingest_report)
+
+    # Stage 2: Boilerplate classification
+    conn = get_connection(str(db_path))
+    try:
+        rows = conn.execute(
+            "SELECT segment_id, artifact_id, segment_text FROM segments"
+        ).fetchall()
+        segments = [
+            SegmentInfo(segment_id=r[0], artifact_id=r[1], text=r[2]) for r in rows
+        ]
+        bp_count = 0
+        if segments:
+            results = classify_segments(segments)
+            apply_classification_to_db(conn, results)
+            bp_count = len(results)
+        logger.info("Boilerplate: classified %d segments", bp_count)
+    finally:
+        conn.close()
+
+    # Stage 3: Atomization
+    conn = get_connection(str(db_path))
+    try:
+        atom_stats = atomize(conn)
+        logger.info("Atomization: %s", atom_stats)
+    finally:
+        conn.close()
+
+    # Stage 4: Deduplication
+    conn = get_connection(str(db_path))
+    try:
+        dedup_stats = run_dedup(conn)
+        logger.info("Dedup: %s", dedup_stats)
+    finally:
+        conn.close()
+
+    # Build combined report
+    atoms_created = atom_stats.get("atoms_created", 0)
+    segments_processed = atom_stats.get("segments_processed", 0)
+    exact_dupes = dedup_stats.get("exact_duplicates", 0)
+    near_dupes = dedup_stats.get("near_duplicates", 0)
+
+    report = (
+        f"Ingestion: {ingest_report}\n"
+        f"Boilerplate: {bp_count} segments classified\n"
+        f"Atomization: {atoms_created} atoms from {segments_processed} segments\n"
+        f"Dedup: {exact_dupes} exact duplicates, {near_dupes} near-duplicates"
+    )
+    return report
+
+
+# ---------------------------------------------------------------------------
 # Text normalization
 # ---------------------------------------------------------------------------
 

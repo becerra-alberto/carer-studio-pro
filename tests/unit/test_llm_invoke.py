@@ -65,7 +65,12 @@ class TestLoadPrompt:
         assert os.path.isabs(path)
         assert path.endswith("prompts/atomizer_v1.md")
         assert len(file_hash) == 64
-        assert file_hash == hashlib.sha256(template.encode("utf-8")).hexdigest()
+        # Hash covers the full file (including frontmatter) for version tracking,
+        # while the template has frontmatter stripped for LLM invocation
+        full_content = Path(path).read_text(encoding="utf-8")
+        assert file_hash == hashlib.sha256(full_content.encode("utf-8")).hexdigest()
+        # Template should NOT start with --- (frontmatter stripped)
+        assert not template.startswith("---")
 
     def test_load_prompt_missing_file_raises(self):
         """AC2: load_prompt raises FileNotFoundError with filename in message."""

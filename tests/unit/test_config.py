@@ -17,8 +17,8 @@ def test_settings_defaults():
     from pipeline.config import Settings
 
     s = Settings()
-    assert s.db_path == "~/Documents/JobApps/pipeline.db"
-    assert s.inbox_path == "~/Documents/JobApps/inbox/artifacts/"
+    assert s.db_path == "data/pipeline.db"
+    assert s.inbox_path == "user_docs/"
     assert s.server_port == 8099
     assert s.log_level == "INFO"
     assert s.debug is False

@@ -112,12 +112,16 @@ class TestInvoke:
         })
         mock_run.assert_called_once()
         call_args = mock_run.call_args
-        assert call_args[0][0][0] == "claude"
-        assert call_args[0][0][1] == "-p"
-        # The prompt should have interpolated values
-        prompt_arg = call_args[0][0][2]
+        cmd = call_args[0][0]
+        assert cmd[0] == "claude"
+        assert cmd[1] == "-p"
+        # The interpolated prompt (frontmatter stripped) is the 3rd element
+        prompt_arg = cmd[2]
         assert "Led a team" in prompt_arg
         assert "seg-001" in prompt_arg
+        # No wrapper prefix — --json-schema handles structured output
+        assert not prompt_arg.startswith("You are being used")
+        assert "--no-session-persistence" in cmd
 
     @patch("pipeline.llm.subprocess.run")
     def test_llm_output_written_to_temp_file(self, mock_run):
@@ -212,6 +216,33 @@ class TestInvoke:
         }, claude_cli="/usr/local/bin/custom-claude")
         call_args = mock_run.call_args[0][0]
         assert call_args[0] == "/usr/local/bin/custom-claude"
+
+    @patch("pipeline.llm.subprocess.run")
+    def test_json_schema_passed_to_subprocess(self, mock_run):
+        """When json_schema is provided, --json-schema flag is added to command."""
+        mock_run.return_value = _mock_subprocess_success()
+        schema = {"type": "object", "properties": {"x": {"type": "string"}}}
+        invoke("atomizer_v1.md", {
+            "segment_text": "t",
+            "segment_id": "s",
+            "artifact_id": "a",
+        }, json_schema=schema)
+        cmd = mock_run.call_args[0][0]
+        assert "--json-schema" in cmd
+        schema_idx = cmd.index("--json-schema")
+        assert json.loads(cmd[schema_idx + 1]) == schema
+
+    @patch("pipeline.llm.subprocess.run")
+    def test_no_json_schema_when_not_provided(self, mock_run):
+        """When json_schema is None, --json-schema flag is absent."""
+        mock_run.return_value = _mock_subprocess_success()
+        invoke("atomizer_v1.md", {
+            "segment_text": "t",
+            "segment_id": "s",
+            "artifact_id": "a",
+        })
+        cmd = mock_run.call_args[0][0]
+        assert "--json-schema" not in cmd
 
     @patch("pipeline.llm.subprocess.run")
     def test_timeout_raises_invocation_error(self, mock_run):

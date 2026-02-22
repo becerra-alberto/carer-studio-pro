@@ -165,6 +165,7 @@ def atomize(
                     "segment_text": segment["segment_text"],
                 },
                 claude_cli=claude_cli,
+                json_schema=AtomizerOutput.model_json_schema(),
             )
             raw_output = json.dumps(result)
 

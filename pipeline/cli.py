@@ -38,12 +38,18 @@ def ingest_artifacts(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--db",
         default=None,
-        help="Path to SQLite database (default: ~/Documents/JobApps/pipeline.db)",
+        help="Path to SQLite database (default: ./data/pipeline.db)",
     )
     parser.add_argument(
         "--inbox",
         default=None,
-        help="Path to inbox directory (default: ~/Documents/JobApps/inbox/artifacts/)",
+        help="Path to inbox directory (default: ./user_docs/)",
+    )
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        default=False,
+        help="Run full pipeline: ingest → boilerplate → atomize → dedup",
     )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
@@ -52,9 +58,14 @@ def ingest_artifacts(argv: list[str] | None = None) -> None:
     db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
     inbox_path = Path(args.inbox).expanduser().resolve() if args.inbox else settings.inbox_path_resolved
 
-    from pipeline.ingest import run_ingestion
+    if args.full:
+        from pipeline.ingest import run_full_pipeline
 
-    report = run_ingestion(inbox_path, db_path)
+        report = run_full_pipeline(inbox_path, db_path)
+    else:
+        from pipeline.ingest import run_ingestion
+
+        report = run_ingestion(inbox_path, db_path)
     print(report)
 
 
@@ -85,7 +96,7 @@ def review_atoms(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--db",
         default=None,
-        help="Path to SQLite database (default: ~/Documents/JobApps/pipeline.db)",
+        help="Path to SQLite database (default: ./data/pipeline.db)",
     )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)

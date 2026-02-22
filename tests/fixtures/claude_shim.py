@@ -114,7 +114,10 @@ def _empty_fields_response() -> str:
 
 
 def main() -> None:
-    # Collect the prompt from -p argument or stdin
+    # Collect the prompt from -p argument or stdin.
+    # invoke() builds: [cli, "-p", prompt, "--no-session-persistence", ...]
+    # with optional ["--json-schema", "<json>"] appended after.
+    # The prompt is always immediately after "-p", so extraction is straightforward.
     prompt = ""
     args = sys.argv[1:]
 

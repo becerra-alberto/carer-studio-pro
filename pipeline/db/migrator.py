@@ -15,7 +15,7 @@ import sqlite3
 import sys
 from pathlib import Path
 
-DEFAULT_DB_PATH = os.path.expanduser("~/Documents/JobApps/pipeline.db")
+DEFAULT_DB_PATH = os.path.join(os.getcwd(), "data", "pipeline.db")
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "db" / "migrations"
 
 
