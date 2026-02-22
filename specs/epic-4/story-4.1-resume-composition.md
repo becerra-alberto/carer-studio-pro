@@ -99,5 +99,5 @@ This story introduces the Composer module (`pipeline/composer.py`) and the resum
 ## Files to Create/Modify
 
 - `prompts/resume_composer_v1.md` --- Resume composition prompt with YAML frontmatter, constraints, schema, and few-shot examples (create)
-- `pipeline/composer.py` --- Module with `CompositionError`, Pydantic models (`ResumeJSON` and sub-models), and `compose_resume()` function (create)
+- `pipeline/composer.py` --- Module with `CompositionError` exception class and `compose_resume()` function. Imports Pydantic models (`ResumeJSON` and sub-models) from `pipeline/models/composition.py` (created by Story 1.2). Does NOT redefine the models (create)
 - `tests/fixtures/resume_response.json` --- Valid resume composition LLM response fixture for unit tests (create)

@@ -152,5 +152,5 @@ Uncovered:        [list or "none"]
 - `test_io_injection_pattern` -- Pass custom `input_fn` and `output_fn`. Assert output goes to the custom stream and input is read from the custom stream.
 
 ## Files to Create/Modify
-- `pipeline/hitl.py` -- New Phase 2 HITL module with `display_generation_review()`, display formatting, preview logic, abort/render/override handling (create)
-- `tests/unit/test_hitl.py` -- Unit tests for Gate C display, actions, skip-hitl behavior, and override logging (create)
+- `pipeline/hitl.py` -- Add `display_generation_review()` for Gate C with display formatting, preview logic, abort/render/override handling. Module already created by Story 2.2 (Gate A) and extended by Story 3.4 (Gate B) (modify)
+- `tests/unit/test_hitl.py` -- Add unit tests for Gate C display, actions, skip-hitl behavior, and override logging. Test file already created by Story 2.2 and extended by Story 3.4 (modify)

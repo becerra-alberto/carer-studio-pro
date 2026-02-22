@@ -27,16 +27,7 @@ Create `prompts/jd_analyzer_v1.md` following the existing atomizer prompt patter
 - Explicit instruction that empty arrays for required list fields are validation failures
 
 ### Pydantic Model
-Create `pipeline/models/analysis.py` with the `ApplicationAnalysis` model:
-- `must_haves: list[str]` (min_length=1)
-- `nice_to_haves: list[str]`
-- `responsibilities: list[str]` (min_length=1)
-- `keywords: list[str]` (min_length=1)
-- `role_archetype: RoleArchetype` (StrEnum: engineering, product, data, design, operations, leadership, other)
-- `seniority_level: SeniorityLevel` (StrEnum: junior, mid, senior, staff, principal, lead, manager, director, vp, exec)
-- `rubric: Rubric` with fields `keyword_coverage`, `domain_fit`, `impact`, `leadership` (all float 0.0-1.0)
-- `dealbreakers: list[str]` (default_factory=list)
-- Model-level validator ensuring rubric weights sum to 1.0 within tolerance of 0.001
+**Note:** The `ApplicationAnalysis`, `Rubric`, `RoleArchetype`, `SeniorityLevel`, and `AnalysisStatus` models are created by Story 1.2 in `pipeline/models/analysis.py`. This story imports them — it does not recreate them. The analyzer module (`pipeline/analyzer.py`) imports from `pipeline.models.analysis`.
 
 ### Analyzer Module
 Create `pipeline/analyzer.py` with `analyze_jd(conn, application_id, *, claude_cli=None, skip_hitl=False)`:
@@ -53,8 +44,14 @@ Create `pipeline/analyzer.py` with `analyze_jd(conn, application_id, *, claude_c
 On any failure (LLMInvocationError, LLMParseError, ValidationError): log the raw output and specific error, do not write to DB, raise the error to the caller.
 
 ### Database Migration
-Create `db/migrations/005_application_analysis.sql`:
-- `application_analysis` table with columns per PRD: `application_id` (PK, FK to applications), `must_haves` (json), `nice_to_haves` (json), `keywords` (json), `responsibilities` (json), `role_archetype` (text), `seniority_level` (text), `rubric` (json), `dealbreakers` (json), `analysis_version` (text), `status` (text, CHECK draft|confirmed), `created_at` (text), `updated_at` (text).
+**Note:** The `application_analysis` table is created by Story 1.1's migration `db/migrations/005_phase2_tables.sql`, which this story depends on. No separate migration is needed here.
+
+### Column Name Note
+The `applications` table was renamed in migration 003: `role_title` -> `job_title`, `jd_text` -> `description`. Migration 004 made `company`, `job_title`, and `description` nullable. The analyzer must:
+- Query `description` (not `jd_text`) for the JD text
+- Query `job_title` (not `role_title`) for the role title
+- Query `company` for the company name
+- Validate all three are non-null and non-empty before proceeding
 
 ## Acceptance Criteria
 
@@ -111,9 +108,6 @@ Create `db/migrations/005_application_analysis.sql`:
 
 ## Files to Create/Modify
 - `prompts/jd_analyzer_v1.md` -- Versioned JD analysis prompt with YAML frontmatter, instructions, and few-shot examples (create)
-- `pipeline/models/analysis.py` -- ApplicationAnalysis, Rubric, RoleArchetype, SeniorityLevel Pydantic models (create)
-- `pipeline/models/__init__.py` -- Export new analysis models (modify)
-- `pipeline/analyzer.py` -- analyze_jd() function: DB lookup, LLM invocation, validation, DB write (create)
-- `db/migrations/005_application_analysis.sql` -- application_analysis table creation (create)
+- `pipeline/analyzer.py` -- analyze_jd() function: DB lookup, LLM invocation, validation, DB write. Imports models from `pipeline.models.analysis` (Story 1.2) (create)
 - `tests/unit/test_analyzer.py` -- Unit tests for analyzer module (create)
 - `tests/fixtures/jd_analysis_response.json` -- Valid mock LLM response fixture (create)

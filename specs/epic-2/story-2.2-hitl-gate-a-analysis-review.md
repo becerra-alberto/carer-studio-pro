@@ -120,5 +120,5 @@ Following the pattern established in `pipeline/review.py`, accept `input_fn` and
 - `test_display_dealbreakers_present`: Analysis with 2 dealbreakers. Assert both displayed.
 
 ## Files to Create/Modify
-- `pipeline/hitl.py` -- Generic HITL gate module with HITLResult enum, display_and_prompt(), and Gate A-specific display_analysis() (create)
-- `tests/unit/test_hitl.py` -- Unit tests for HITL display, confirm/edit/abort flows, skip_hitl (create)
+- `pipeline/hitl.py` -- Generic HITL gate module with HITLResult enum, display_and_prompt(), and Gate A-specific display_analysis(). This is the canonical creation of hitl.py; Stories 3.4 (Gate B) and 5.5 (Gate C) will extend it (create)
+- `tests/unit/test_hitl.py` -- Unit tests for HITL display, confirm/edit/abort flows, skip_hitl. This is the canonical creation; Stories 3.4 and 5.5 will extend it (create)

@@ -47,7 +47,7 @@ Both `{Company}` and `{Role}` are slugified: lowercased, spaces replaced with un
 
 - If the delivery directory cannot be created (permissions, disk full), raise `DeliveryError` with the path and OS error.
 - If any file write fails, raise `DeliveryError`. No partial deliveries -- if any file fails, the already-written files in that directory are cleaned up (best effort) and the run status is NOT set to success.
-- The delivery base path (`~/Documents/JobApps/`) is configurable via Settings (`CARER_DELIVERY_PATH`). This allows tests to redirect delivery to a temp directory.
+- The delivery base path (`~/Documents/JobApps/`) is configurable via Settings (`CARER_DELIVERY_BASE_PATH`, field `delivery_base_path` already defined in Story 1.3). This allows tests to redirect delivery to a temp directory.
 
 **Key files:**
 - `pipeline/deliverer.py` -- New module with `deliver()`, `_slugify()`, `_next_versioned_path()`, `_write_run_summary()`, `DeliveryError`
@@ -96,7 +96,7 @@ Both `{Company}` and `{Role}` are slugified: lowercased, spaces replaced with un
 - **Then** `status = 'success'` and `ended_at` is not null
 
 ### AC9: Delivery Path Configurable via Settings
-- **Given** environment variable `CARER_DELIVERY_PATH` set to `/tmp/test_delivery`
+- **Given** environment variable `CARER_DELIVERY_BASE_PATH` set to `/tmp/test_delivery`
 - **When** `deliver()` is called
 - **Then** files are written under `/tmp/test_delivery/{company}/{role}/{date}/` instead of the default `~/Documents/JobApps/`
 
@@ -136,12 +136,12 @@ Both `{Company}` and `{Role}` are slugified: lowercased, spaces replaced with un
 - `test_deliver_updates_run_outputs_table` -- After delivery, query `run_outputs` for the run_id. Assert all fields populated.
 - `test_deliver_sets_run_status_success` -- After delivery, query `runs` for the run_id. Assert `status='success'` and `ended_at IS NOT NULL`.
 - `test_deliver_versioned_directory_on_rerun` -- Create the base date directory, call `deliver()`. Assert output goes to `_v2` directory.
-- `test_deliver_configurable_base_path` -- Set `CARER_DELIVERY_PATH` env var to temp dir. Assert delivery uses that path.
+- `test_deliver_configurable_base_path` -- Set `CARER_DELIVERY_BASE_PATH` env var to temp dir. Assert delivery uses that path.
 - `test_deliver_failed_write_raises_delivery_error` -- Mock file write to raise `OSError`. Assert `DeliveryError` raised.
 - `test_deliver_failed_write_no_success_status` -- After a failed delivery, assert `runs.status != 'success'`.
 - `test_deliver_returns_directory_path` -- Assert `deliver()` return value is the absolute delivery directory path string.
 
 ## Files to Create/Modify
 - `pipeline/deliverer.py` -- New module with `deliver()`, `_slugify()`, `_next_versioned_path()`, `_write_run_summary()`, `DeliveryError` exception (create)
-- `pipeline/config.py` -- Add `delivery_base_path` field to Settings (default `"~/Documents/JobApps"`, env var `CARER_DELIVERY_PATH`) (modify)
+- `pipeline/config.py` -- Uses `delivery_base_path` field already defined by Story 1.3 (default `"~/Documents/JobApps"`, env var `CARER_DELIVERY_BASE_PATH`). No modification needed (no change)
 - `tests/unit/test_deliverer.py` -- Unit tests for slugification, versioned paths, delivery, DB updates, error handling (create)

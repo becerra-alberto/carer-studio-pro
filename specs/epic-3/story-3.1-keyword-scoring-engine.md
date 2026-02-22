@@ -46,7 +46,7 @@ Top N atoms are selected where N is configurable per output type:
 - Resume: default 12
 - Cover letter: default 5 (drawn from the same ranked list, not re-scored)
 
-These defaults are read from `pipeline/config.py` (`Settings` dataclass) and overridable via environment variables `CARER_RESUME_ATOM_COUNT` and `CARER_COVER_LETTER_ATOM_COUNT`.
+These defaults are read from `pipeline/config.py` (`Settings` dataclass, fields `resume_top_n` and `cover_letter_top_n` defined in Story 1.3) and overridable via environment variables `CARER_RESUME_TOP_N` and `CARER_COVER_LETTER_TOP_N`.
 
 **Keyword matching rules:**
 - Case-insensitive comparison.
@@ -145,5 +145,5 @@ File: `tests/unit/test_retriever.py`
 ## Files to Create/Modify
 
 - `pipeline/retriever.py` -- New module: `keyword_coverage_score()`, `domain_fit_score()`, `impact_score()`, `leadership_score()`, `ScoredAtom` dataclass, `rank_atoms()` function with eligibility filter, scoring, diversity penalty, and top-N selection (create)
-- `pipeline/config.py` -- Add `resume_atom_count` and `cover_letter_atom_count` settings with env var overrides (modify)
+- `pipeline/config.py` -- Uses `resume_top_n` and `cover_letter_top_n` settings already defined by Story 1.3 (no modification needed)
 - `tests/unit/test_retriever.py` -- New test file with 23 unit tests covering all scoring functions, eligibility, determinism, and edge cases (create)

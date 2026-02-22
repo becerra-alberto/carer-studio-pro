@@ -93,7 +93,7 @@ All threshold values are read from `Settings` (via `pipeline/config.py`). The li
 - **Then** `scores.readability_grade` is > 14 and `warnings` contains a readability message (does not cause failure)
 
 ### AC10: All Thresholds Read from Settings
-- **Given** environment variable `CARER_LINT_KEYWORD_THRESHOLD` set to `0.50`
+- **Given** environment variable `CARER_KEYWORD_COVERAGE_THRESHOLD` set to `0.50`
 - **When** `lint_outputs()` is called with a resume achieving 55% keyword coverage
 - **Then** the lint passes on keyword coverage (55% >= 50% custom threshold)
 
@@ -125,7 +125,7 @@ All threshold values are read from `Settings` (via `pipeline/config.py`). The li
 - `test_readability_high_grade_warns` -- Cover letter body with complex text. Assert warning and `readability_grade` > 14.
 - `test_readability_normal_grade_no_warning` -- Cover letter body with simple text. Assert no readability warning.
 - `test_syllable_count_heuristic` -- Verify `_count_syllables("experience")` == 4, `_count_syllables("the")` == 1, `_count_syllables("area")` == 3.
-- `test_thresholds_from_settings` -- Set `CARER_LINT_KEYWORD_THRESHOLD=0.50` in environment, construct Settings, call lint_outputs with 55% coverage. Assert pass on keyword check.
+- `test_thresholds_from_settings` -- Set `CARER_KEYWORD_COVERAGE_THRESHOLD=0.50` in environment, construct Settings, call lint_outputs with 55% coverage. Assert pass on keyword check.
 - `test_pass_true_only_when_no_failures` -- Resume with warnings but no failures. Assert `pass` is True.
 - `test_pass_false_with_any_failure` -- Resume with one failure. Assert `pass` is False regardless of other checks passing.
 - `test_lint_result_schema_matches_prd` -- Assert `LintResult` output dict has keys: `pass`, `scores`, `failures`, `warnings`, `fix_suggestions` with correct types.
@@ -133,6 +133,6 @@ All threshold values are read from `Settings` (via `pipeline/config.py`). The li
 
 ## Files to Create/Modify
 - `pipeline/linter.py` -- New module: `lint_outputs()`, `LintResult` dataclass, all check functions (`_check_keyword_coverage`, `_check_quantification_rate`, `_check_repetition`, `_check_length_estimate`, `_check_section_completeness`, `_check_bullet_length`, `_check_readability`), syllable heuristic `_count_syllables()`, Flesch-Kincaid calculator (create)
-- `pipeline/config.py` -- Add lint threshold fields to `Settings`: `lint_keyword_threshold` (float, default 0.70), `lint_quantification_threshold` (float, default 0.50), `lint_max_resume_pages` (float, default 2.0), `lint_max_cover_letter_pages` (float, default 1.0), `lint_max_bullet_words` (int, default 25), `lint_readability_max_grade` (float, default 14.0), `lint_words_per_page` (int, default 300) (modify)
+- `pipeline/config.py` -- Uses threshold fields already defined by Story 1.3: `keyword_coverage_threshold` (0.70), `quantification_rate_threshold` (0.50), `max_resume_pages` (2), `max_cover_letter_pages` (1), `readability_max_grade` (14.0). Add two new fields not in Story 1.3: `lint_max_bullet_words` (int, default 25, env `CARER_LINT_MAX_BULLET_WORDS`), `lint_words_per_page` (int, default 300, env `CARER_LINT_WORDS_PER_PAGE`) (modify)
 - `tests/unit/test_linter.py` -- Unit tests for all lint checks and edge cases (create)
 - `tests/fixtures/linter_resume.json` -- Fixture resume JSON with known keyword coverage, quantification rate, bullet lengths, and word count for deterministic test assertions (create)

@@ -157,5 +157,5 @@ File: `tests/unit/test_hitl.py`
 
 ## Files to Create/Modify
 
-- `pipeline/hitl.py` -- New module: `gate_b_selection_review()` function with display formatting, action loop (confirm/swap/add/remove/abort), coverage recomputation, and `--skip-hitl` bypass (create)
-- `tests/unit/test_hitl.py` -- New test file with 14 unit tests covering display format, all actions, error handling, skip mode, and coverage recomputation (create)
+- `pipeline/hitl.py` -- Add `gate_b_selection_review()` function with display formatting, action loop (confirm/swap/add/remove/abort), coverage recomputation, and `--skip-hitl` bypass. Module already created by Story 2.2 with Gate A and generic HITL abstractions (modify)
+- `tests/unit/test_hitl.py` -- Add 14 unit tests for Gate B covering display format, all actions, error handling, skip mode, and coverage recomputation. Test file already created by Story 2.2 (modify)
