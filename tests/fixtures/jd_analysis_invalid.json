@@ -1,0 +1,15 @@
+{
+  "role_archetype": "finance",
+  "seniority_level": "senior",
+  "rubric": {
+    "keyword_coverage": 0.30,
+    "domain_fit": 0.20,
+    "impact": 0.10,
+    "leadership": 0.10
+  },
+  "must_haves": [],
+  "nice_to_haves": ["Prior fintech experience"],
+  "keywords": ["Python"],
+  "company_context": "Some company.",
+  "role_summary": "Some role summary."
+}
