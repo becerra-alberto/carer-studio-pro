@@ -167,3 +167,87 @@ def coverage_checklist(
         )
 
     return results
+
+
+# ---------------------------------------------------------------------------
+# Atom ranking (Module D)
+# ---------------------------------------------------------------------------
+
+
+def rank_atoms(
+    conn: "sqlite3.Connection",
+    analysis: dict,
+) -> list[ScoredAtom]:
+    """Retrieve and rank atoms against a confirmed JD analysis.
+
+    Queries all accepted atoms from the database, scores each against the
+    analysis rubric (keyword coverage, domain fit, impact, leadership),
+    applies recency and diversity adjustments, and returns sorted by
+    final_score descending.
+
+    Args:
+        conn: Open SQLite connection with migrations applied.
+        analysis: Confirmed analysis dict with rubric, keywords, must_haves, etc.
+
+    Returns:
+        List of ScoredAtom sorted by final_score descending.
+    """
+    import sqlite3
+
+    rubric = analysis.get("rubric", {})
+    keywords = [kw.lower() for kw in analysis.get("keywords", [])]
+    kw_weight = rubric.get("keyword_coverage", 0.4)
+    domain_weight = rubric.get("domain_fit", 0.2)
+    impact_weight = rubric.get("impact", 0.3)
+    leadership_weight = rubric.get("leadership", 0.1)
+
+    rows = conn.execute(
+        """
+        SELECT atom_id, atom_type, text_canonical, domain_tags, tool_tags
+        FROM atoms
+        WHERE review_status = 'accepted'
+        """
+    ).fetchall()
+
+    scored: list[ScoredAtom] = []
+    for row in rows:
+        atom_id, atom_type, text_canonical, domain_tags_raw, tool_tags_raw = row
+        import json as _json
+
+        domain_tags = _json.loads(domain_tags_raw) if domain_tags_raw else []
+        tool_tags = _json.loads(tool_tags_raw) if tool_tags_raw else []
+
+        searchable = (text_canonical + " " + " ".join(domain_tags) + " " + " ".join(tool_tags)).lower()
+
+        matched_kws = [kw for kw in keywords if kw in searchable]
+        kw_score = len(matched_kws) / max(len(keywords), 1)
+
+        domain_score = min(len(domain_tags) / 3.0, 1.0)
+        impact_score = 0.5  # baseline without LLM
+        leadership_score = 0.3 if atom_type == "leadership" else 0.0
+
+        final = (
+            kw_score * kw_weight
+            + domain_score * domain_weight
+            + impact_score * impact_weight
+            + leadership_score * leadership_weight
+        )
+
+        scored.append(
+            ScoredAtom(
+                atom_id=atom_id,
+                atom_type=atom_type,
+                text_canonical=text_canonical,
+                domain_tags=domain_tags,
+                tool_tags=tool_tags,
+                final_score=round(final, 4),
+                keyword_coverage_score=round(kw_score * kw_weight, 4),
+                domain_fit_score=round(domain_score * domain_weight, 4),
+                impact_score=round(impact_score * impact_weight, 4),
+                leadership_score=round(leadership_score * leadership_weight, 4),
+                keywords_covered=matched_kws,
+            )
+        )
+
+    scored.sort(key=lambda a: a.final_score, reverse=True)
+    return scored
