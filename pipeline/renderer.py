@@ -391,3 +391,69 @@ def render_pdf(
         raise RendererError(f"PDF rendering failed: {exc}") from exc
 
     return str(output_path.resolve())
+
+
+def render_resume_pdf(
+    resume_json: dict,
+    settings: Settings | None = None,
+) -> tuple[str, str]:
+    """Render a resume JSON dict to HTML and PDF.
+
+    Convenience wrapper: populates the resume template, saves the HTML,
+    then renders to PDF via Playwright headless Chromium.
+
+    Args:
+        resume_json: ResumeJSON-compatible dict.
+        settings: Optional Settings instance.
+
+    Returns:
+        Tuple of (html_path, pdf_path) as strings.
+    """
+    import tempfile
+
+    if settings is None:
+        settings = Settings()
+
+    html_content = populate_template("resume_v1.html", resume_json)
+
+    html_dir = Path(tempfile.mkdtemp(prefix="carer_resume_"))
+    html_path = html_dir / "resume.html"
+    html_path.write_text(html_content, encoding="utf-8")
+
+    pdf_path = html_dir / "resume.pdf"
+    render_pdf(html_content, pdf_path, settings)
+
+    return str(html_path), str(pdf_path)
+
+
+def render_cover_letter_pdf(
+    cover_letter_json: dict,
+    settings: Settings | None = None,
+) -> tuple[str, str]:
+    """Render a cover letter JSON dict to HTML and PDF.
+
+    Convenience wrapper: populates the cover letter template, saves the HTML,
+    then renders to PDF via Playwright headless Chromium.
+
+    Args:
+        cover_letter_json: CoverLetterJSON-compatible dict.
+        settings: Optional Settings instance.
+
+    Returns:
+        Tuple of (html_path, pdf_path) as strings.
+    """
+    import tempfile
+
+    if settings is None:
+        settings = Settings()
+
+    html_content = populate_template("cover_letter_v1.html", cover_letter_json)
+
+    html_dir = Path(tempfile.mkdtemp(prefix="carer_cl_"))
+    html_path = html_dir / "cover_letter.html"
+    html_path.write_text(html_content, encoding="utf-8")
+
+    pdf_path = html_dir / "cover_letter.pdf"
+    render_pdf(html_content, pdf_path, settings)
+
+    return str(html_path), str(pdf_path)
