@@ -65,6 +65,11 @@ class Settings:
         default_factory=lambda: _env_int("CARER_LINT_WORDS_PER_PAGE", 300)
     )
 
+    # Delivery output base path
+    delivery_base_path: str = field(
+        default_factory=lambda: _env("CARER_DELIVERY_BASE_PATH", "~/Documents/JobApps")
+    )
+
     @property
     def db_path_resolved(self) -> Path:
         """Return db_path as an absolute Path with ~ expanded."""
@@ -74,3 +79,8 @@ class Settings:
     def inbox_path_resolved(self) -> Path:
         """Return inbox_path as an absolute Path with ~ expanded."""
         return Path(self.inbox_path).expanduser().resolve()
+
+    @property
+    def delivery_base_path_resolved(self) -> Path:
+        """Return delivery_base_path as an absolute Path with ~ expanded."""
+        return Path(self.delivery_base_path).expanduser().resolve()
