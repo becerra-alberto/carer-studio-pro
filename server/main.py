@@ -17,13 +17,23 @@ from contextlib import asynccontextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
+import json
+
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
+from pipeline.analyzer import analyze_jd
+from pipeline.llm import LLMInvocationError, LLMParseError
 from server.config import ServerConfig
-from server.models import CaptureRequest, CaptureResponse, StatusResponse
+from server.models import (
+    AnalyzeRequest,
+    ApplicationAnalysisResponse,
+    CaptureRequest,
+    CaptureResponse,
+    StatusResponse,
+)
 
 # ---------------------------------------------------------------------------
 # Module-level state
@@ -184,6 +194,94 @@ async def status() -> StatusResponse:
         migrations_applied=_migrations_applied,
         uptime_seconds=round(uptime, 2),
     )
+
+
+@app.post("/analyze", response_model=ApplicationAnalysisResponse)
+async def analyze(payload: AnalyzeRequest) -> ApplicationAnalysisResponse:
+    """Trigger JD analysis for an application. Auto-confirms the result."""
+    logger = logging.getLogger("server.analyze")
+    application_id = payload.application_id
+
+    conn = _get_db_connection()
+    try:
+        # 404 if application not found
+        row = conn.execute(
+            "SELECT 1 FROM applications WHERE application_id = ?",
+            (application_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Application not found")
+
+        # 409 if analysis already exists
+        existing = conn.execute(
+            "SELECT 1 FROM application_analysis WHERE application_id = ?",
+            (application_id,),
+        ).fetchone()
+        if existing is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Analysis already exists. Use GET /analysis/{application_id} to retrieve it.",
+            )
+
+        # Run analysis (writes draft record to DB)
+        try:
+            result = analyze_jd(conn, application_id)
+        except Exception as exc:
+            logger.exception("Analysis failed for application_id=%s", application_id)
+            raise HTTPException(status_code=500, detail=f"Analysis failed: {exc}")
+
+        # Auto-confirm: update status in DB
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        conn.execute(
+            "UPDATE application_analysis SET status = 'confirmed', updated_at = ? WHERE application_id = ?",
+            (now, application_id),
+        )
+        conn.commit()
+
+        result["status"] = "confirmed"
+        result["updated_at"] = now
+
+        logger.info("Analysis confirmed for application_id=%s", application_id)
+        return ApplicationAnalysisResponse(**result)
+    finally:
+        conn.close()
+
+
+@app.get("/analysis/{application_id}", response_model=ApplicationAnalysisResponse)
+async def get_analysis(application_id: str) -> ApplicationAnalysisResponse:
+    """Retrieve an existing analysis record for an application."""
+    conn = _get_db_connection()
+    try:
+        row = conn.execute(
+            """SELECT application_id, role_archetype, seniority_level, status,
+                      rubric, must_haves, nice_to_haves, keywords,
+                      company_context, role_summary, analysis_version,
+                      created_at, updated_at
+               FROM application_analysis WHERE application_id = ?""",
+            (application_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Analysis not found for application {application_id}",
+            )
+        return ApplicationAnalysisResponse(
+            application_id=row[0],
+            role_archetype=row[1],
+            seniority_level=row[2],
+            status=row[3],
+            rubric=json.loads(row[4]),
+            must_haves=json.loads(row[5]),
+            nice_to_haves=json.loads(row[6]),
+            keywords=json.loads(row[7]),
+            company_context=row[8],
+            role_summary=row[9],
+            analysis_version=row[10],
+            created_at=row[11],
+            updated_at=row[12],
+        )
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
