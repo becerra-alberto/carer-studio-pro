@@ -42,6 +42,9 @@ class Settings:
     log_level: str = field(default_factory=lambda: _env("CARER_LOG_LEVEL", "INFO"))
     debug: bool = field(default_factory=lambda: _env_bool("CARER_DEBUG", False))
 
+    # Parallelism
+    max_workers: int = field(default_factory=lambda: _env_int("CARER_MAX_WORKERS", 4))
+
     # Lint thresholds
     keyword_coverage_threshold: float = field(
         default_factory=lambda: _env_float("CARER_KEYWORD_COVERAGE_THRESHOLD", 0.70)

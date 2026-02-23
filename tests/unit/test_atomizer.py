@@ -650,3 +650,79 @@ class TestSpecContinuation:
 
         fail_count = db_conn.execute("SELECT COUNT(*) FROM failed_atomization").fetchone()[0]
         assert fail_count == 1
+
+
+class TestAtomizerIdempotency:
+    """Atomizer skips segments that already have atoms (via atom_sources anti-join)."""
+
+    def test_fetch_segments_skips_already_atomized(self, db_conn):
+        """A segment with an existing atom_sources entry is not returned by _fetch_segments."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+
+        # Simulate an already-atomized segment by inserting into atoms + atom_sources
+        atom_id = _uuid()
+        now = "2026-01-01T00:00:00Z"
+        db_conn.execute(
+            """INSERT INTO atoms (atom_id, atom_type, text_canonical, domain_tags,
+               tool_tags, strength_score, evidence_refs, review_status, created_at, updated_at)
+               VALUES (?, 'achievement', 'some text', '[]', '[]', 0.8, '[]', 'pending', ?, ?)""",
+            (atom_id, now, now),
+        )
+        db_conn.execute(
+            """INSERT INTO atom_sources (atom_id, segment_id, artifact_id,
+               start_offset, end_offset, quote)
+               VALUES (?, ?, ?, 0, 10, 'some text')""",
+            (atom_id, seg_id, art_id),
+        )
+        db_conn.commit()
+
+        segments = _fetch_segments(db_conn)
+        assert len(segments) == 0
+
+    def test_atomize_idempotent_skips_existing(self, db_conn):
+        """Running atomize() twice on the same segment does not create duplicate atoms."""
+        art_id = _make_artifact(db_conn)
+        seg_id = _make_segment(db_conn, art_id)
+        resp = _valid_llm_response(seg_id, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp):
+            stats1 = atomize(db_conn)
+
+        assert stats1["atoms_created"] == 1
+
+        # Second run — segment should be skipped
+        with patch("pipeline.atomizer.invoke") as mock_invoke:
+            stats2 = atomize(db_conn)
+            mock_invoke.assert_not_called()
+
+        assert stats2["segments_processed"] == 0
+        assert stats2["atoms_created"] == 0
+
+        # Still exactly 1 atom in DB
+        count = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert count == 1
+
+    def test_new_segments_still_processed(self, db_conn):
+        """After atomizing seg1, adding seg2 and re-running processes only seg2."""
+        art_id = _make_artifact(db_conn)
+        seg1 = _make_segment(db_conn, art_id, segment_text="First segment with enough text")
+        resp1 = _valid_llm_response(seg1, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp1):
+            atomize(db_conn)
+
+        # Add a new segment
+        seg2 = _make_segment(db_conn, art_id, segment_text="Second segment with different text")
+        resp2 = _valid_llm_response(seg2, art_id)
+
+        with patch("pipeline.atomizer.invoke", return_value=resp2) as mock_invoke:
+            stats = atomize(db_conn)
+
+        assert stats["segments_processed"] == 1
+        assert stats["atoms_created"] == 1
+        # invoke called exactly once (for seg2 only)
+        assert mock_invoke.call_count == 1
+
+        total_atoms = db_conn.execute("SELECT COUNT(*) FROM atoms").fetchone()[0]
+        assert total_atoms == 2
