@@ -1,0 +1,27 @@
+{
+  "recipient": {
+    "company": "Acme Analytics Corp",
+    "name": "Hiring Manager",
+    "title": ""
+  },
+  "opening": {
+    "text": "I am writing to express my interest in the Senior Data Engineer position at Acme Analytics Corp. With eight years building data pipelines using Python and Spark on AWS I am confident I can contribute to your data platform team.",
+    "atom_ids": ["golden-001", "golden-002"]
+  },
+  "body_paragraphs": [
+    {
+      "text": "In my current role I built a real-time data pipeline processing two million events per hour using Spark on AWS while reducing ETL runtime by sixty percent through Airflow and dbt migration. These experiences directly align with your need for scalable data pipeline engineering.",
+      "atom_ids": ["golden-001", "golden-002"],
+      "must_haves_addressed": ["Apache Spark or similar distributed compute framework", "Experience building and maintaining ETL/ELT pipelines"]
+    },
+    {
+      "text": "I bring deep expertise in Python and SQL with hands-on Snowflake warehouse design serving fifty analysts. My AWS infrastructure management maintaining high uptime demonstrates the operational rigor your data platform requires.",
+      "atom_ids": ["golden-003", "golden-005"],
+      "must_haves_addressed": ["Proficiency in Python and SQL", "Data warehouse experience (Snowflake, Redshift, or BigQuery)", "AWS cloud platform experience"]
+    }
+  ],
+  "closing": {
+    "text": "I welcome the opportunity to discuss how my data engineering background can strengthen Acme Analytics Corp. Thank you for your consideration.",
+    "atom_ids": ["golden-001"]
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "_doc": "Manually computed using retriever formula. Keywords: python, spark, airflow, sql, data pipeline, dbt, aws, snowflake, etl (9 total). Rubric: kw=0.35, domain=0.30, impact=0.25, leadership=0.10. kw_score = matched/9. domain_score = min(domain_tags/3, 1.0). impact = 0.5. leadership = 0.3 if atom_type=leadership else 0.0.",
+  "ranked_atom_ids": [
+    "golden-001",
+    "golden-002",
+    "golden-005",
+    "golden-010",
+    "golden-003",
+    "golden-008",
+    "golden-012",
+    "golden-007",
+    "golden-009",
+    "golden-004",
+    "golden-011",
+    "golden-006",
+    "golden-013",
+    "golden-014"
+  ],
+  "scores": {
+    "golden-001": {"final_score": 0.5806, "kw_matched": 4, "note": "python,spark,aws,data pipeline"},
+    "golden-002": {"final_score": 0.5806, "kw_matched": 4, "note": "airflow,dbt,sql,etl"},
+    "golden-005": {"final_score": 0.5417, "kw_matched": 3, "note": "python,aws,data pipeline"},
+    "golden-010": {"final_score": 0.5417, "kw_matched": 3, "note": "spark,sql,data pipeline"},
+    "golden-003": {"final_score": 0.5028, "kw_matched": 2, "note": "snowflake,sql"},
+    "golden-008": {"final_score": 0.5028, "kw_matched": 2, "note": "dbt,sql"},
+    "golden-012": {"final_score": 0.4639, "kw_matched": 1, "note": "aws"},
+    "golden-007": {"final_score": 0.4417, "kw_matched": 3, "note": "aws,spark,airflow"},
+    "golden-009": {"final_score": 0.4417, "kw_matched": 3, "note": "python,snowflake,etl"},
+    "golden-004": {"final_score": 0.4028, "kw_matched": 2, "note": "python,sql"},
+    "golden-011": {"final_score": 0.4028, "kw_matched": 2, "note": "sql,airflow"},
+    "golden-006": {"final_score": 0.3939, "kw_matched": 1, "note": "python; leadership bonus 0.03"},
+    "golden-013": {"final_score": 0.325, "kw_matched": 0, "note": "no keyword matches"},
+    "golden-014": {"final_score": 0.325, "kw_matched": 0, "note": "no keyword matches"}
+  }
+}

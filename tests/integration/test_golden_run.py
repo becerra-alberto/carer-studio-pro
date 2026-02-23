@@ -464,3 +464,515 @@ def test_skip_hitl_no_interactive_prompts(skip_hitl_result):
         assert prompt_string not in combined, (
             f"Interactive prompt string {prompt_string!r} found in output"
         )
+
+
+# ---------------------------------------------------------------------------
+# Golden run integration tests (Story 6.5)
+# ---------------------------------------------------------------------------
+
+GOLDEN_DIR = Path(__file__).resolve().parent.parent / "golden"
+
+GOLDEN_COMPANY = "Acme Analytics Corp"
+GOLDEN_JOB_TITLE = "Senior Data Engineer"
+
+
+def _collect_resume_atom_ids(resume: dict) -> set[str]:
+    """Extract all atom_ids from a resume JSON dict."""
+    ids: set[str] = set()
+    summary = resume.get("summary", {})
+    if isinstance(summary, dict):
+        ids.update(summary.get("atom_ids", []))
+    for exp in resume.get("experiences", []):
+        for bullet in exp.get("bullets", []):
+            ids.update(bullet.get("atom_ids", []))
+    skills = resume.get("skills", {})
+    if isinstance(skills, dict):
+        ids.update(skills.get("atom_ids", []))
+    return ids
+
+
+def _collect_cover_letter_atom_ids(cover_letter: dict) -> set[str]:
+    """Extract all atom_ids from a cover letter JSON dict."""
+    ids: set[str] = set()
+    opening = cover_letter.get("opening", {})
+    if isinstance(opening, dict):
+        ids.update(opening.get("atom_ids", []))
+    for para in cover_letter.get("body_paragraphs", []):
+        ids.update(para.get("atom_ids", []))
+    closing = cover_letter.get("closing", {})
+    if isinstance(closing, dict):
+        ids.update(closing.get("atom_ids", []))
+    return ids
+
+
+@pytest.fixture(scope="module")
+def golden_result(tmp_path_factory):
+    """Run the full pipeline with golden fixtures and LLM shim.
+
+    Seeds the DB with atoms from golden/atoms.json and a confirmed analysis
+    from golden/expected_analysis.json.  Uses golden_shim.py as the claude CLI
+    replacement.  Mocks PDF rendering but lets all other pipeline stages
+    (retrieval, composition, linting, delivery) run for real.
+
+    Returns dict with: result, db_path, app_id, conn, delivery_dir,
+    delivery_base, tmp_path, golden_shim_path.
+    """
+    from pipeline.generate import run_generation_pipeline
+
+    tmp_path = tmp_path_factory.mktemp("golden")
+
+    # 1. Create temp DB with migrations
+    db_path = tmp_path / "golden.db"
+    run_migrations(str(db_path), MIGRATIONS_DIR)
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("PRAGMA foreign_keys = ON")
+
+    # Patch schema for updated_at column (known triple-migration issue)
+    for col_sql in ("ALTER TABLE runs ADD COLUMN updated_at TEXT",):
+        try:
+            conn.execute(col_sql)
+        except sqlite3.OperationalError:
+            pass
+    conn.commit()
+
+    # 2. Seed atoms from golden/atoms.json
+    atoms_data = json.loads((GOLDEN_DIR / "atoms.json").read_text(encoding="utf-8"))
+    now = NOW
+    for atom in atoms_data:
+        conn.execute(
+            """INSERT INTO atoms
+                (atom_id, atom_type, text_canonical, review_status,
+                 domain_tags, tool_tags, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                atom["atom_id"],
+                atom["atom_type"],
+                atom["text_canonical"],
+                atom["review_status"],
+                json.dumps(atom["domain_tags"]),
+                json.dumps(atom["tool_tags"]),
+                now,
+                now,
+            ),
+        )
+    conn.commit()
+
+    # 3. Insert application record
+    app_id = str(uuid.uuid4())
+    jd_text = (GOLDEN_DIR / "jd_text.txt").read_text(encoding="utf-8")
+    conn.execute(
+        """INSERT INTO applications
+            (application_id, source, source_url, captured_at,
+             company, job_title, description)
+        VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (
+            app_id,
+            "manual",
+            "http://example.com/golden-job",
+            now,
+            GOLDEN_COMPANY,
+            GOLDEN_JOB_TITLE,
+            jd_text,
+        ),
+    )
+    conn.commit()
+
+    # 4. Seed confirmed analysis from expected_analysis.json
+    analysis = json.loads(
+        (GOLDEN_DIR / "expected_analysis.json").read_text(encoding="utf-8")
+    )
+    conn.execute(
+        """INSERT INTO application_analysis
+            (application_id, role_archetype, seniority_level, status,
+             rubric, must_haves, nice_to_haves, keywords,
+             company_context, role_summary, analysis_version,
+             created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (
+            app_id,
+            analysis["role_archetype"],
+            analysis["seniority_level"],
+            "confirmed",
+            json.dumps(analysis["rubric"]),
+            json.dumps(analysis["must_haves"]),
+            json.dumps(analysis.get("nice_to_haves", [])),
+            json.dumps(analysis["keywords"]),
+            analysis.get("company_context", ""),
+            analysis.get("role_summary", ""),
+            "golden:shim",
+            now,
+            now,
+        ),
+    )
+    conn.commit()
+
+    # 5. Setup mock PDF rendering (> 1000 bytes, %PDF-1.4 header)
+    golden_shim_path = str(GOLDEN_DIR / "golden_shim.py")
+    render_dir = tmp_path / "render"
+    render_dir.mkdir()
+    resume_pdf = render_dir / "resume.pdf"
+    cl_pdf = render_dir / "cover_letter.pdf"
+    resume_pdf.write_bytes(b"%PDF-1.4 " + b"R" * 2000)
+    cl_pdf.write_bytes(b"%PDF-1.4 " + b"C" * 2000)
+
+    delivery_base = tmp_path / "delivery"
+    delivery_base.mkdir()
+
+    # 6. Run the full pipeline
+    with (
+        patch(
+            "pipeline.generate.render_resume_pdf",
+            return_value=(str(render_dir / "resume.html"), str(resume_pdf)),
+        ),
+        patch(
+            "pipeline.generate.render_cover_letter_pdf",
+            return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
+        ),
+        patch.dict(os.environ, {"CARER_DELIVERY_BASE_PATH": str(delivery_base)}),
+    ):
+        result = run_generation_pipeline(
+            conn,
+            app_id,
+            skip_hitl=True,
+            claude_cli=golden_shim_path,
+        )
+
+    yield {
+        "result": result,
+        "db_path": str(db_path),
+        "app_id": app_id,
+        "conn": conn,
+        "delivery_dir": result.get("delivery_directory"),
+        "delivery_base": delivery_base,
+        "tmp_path": tmp_path,
+        "golden_shim_path": golden_shim_path,
+    }
+
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC1 — fixture consistency
+# ---------------------------------------------------------------------------
+
+
+def test_golden_fixture_consistency():
+    """AC1: Cross-validate atom_ids across all golden fixture files."""
+    atoms = json.loads((GOLDEN_DIR / "atoms.json").read_text(encoding="utf-8"))
+    ranking = json.loads(
+        (GOLDEN_DIR / "expected_ranking.json").read_text(encoding="utf-8")
+    )
+    resume = json.loads(
+        (GOLDEN_DIR / "mock_resume_response.json").read_text(encoding="utf-8")
+    )
+    cover_letter = json.loads(
+        (GOLDEN_DIR / "mock_cover_letter_response.json").read_text(encoding="utf-8")
+    )
+
+    # All atom_ids from atoms.json
+    atom_ids = {a["atom_id"] for a in atoms}
+
+    # All atom_ids in ranking must match atoms.json exactly
+    ranked_ids = set(ranking["ranked_atom_ids"])
+    assert ranked_ids == atom_ids, (
+        f"Ranking vs atoms.json mismatch: "
+        f"extra in ranking: {ranked_ids - atom_ids}, "
+        f"missing from ranking: {atom_ids - ranked_ids}"
+    )
+
+    # All atom_ids in resume must be from the top-12 selection
+    top_12 = set(ranking["ranked_atom_ids"][:12])
+    resume_ids = _collect_resume_atom_ids(resume)
+    assert resume_ids <= top_12, (
+        f"Resume references atoms outside top-12: {resume_ids - top_12}"
+    )
+
+    # All atom_ids in cover letter must be from the top-5 selection
+    top_5 = set(ranking["ranked_atom_ids"][:5])
+    cl_ids = _collect_cover_letter_atom_ids(cover_letter)
+    assert cl_ids <= top_5, (
+        f"Cover letter references atoms outside top-5: {cl_ids - top_5}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC2 — pipeline success
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_success(golden_result):
+    """AC2: Pipeline completes with status=success and produces 6 output files."""
+    result = golden_result["result"]
+    assert result["status"] == "success", (
+        f"Expected status=success, got {result['status']!r}"
+    )
+
+    delivery_dir = golden_result["delivery_dir"]
+    assert delivery_dir is not None, "delivery_directory is None"
+
+    produced_files = {f.name for f in Path(delivery_dir).iterdir()}
+    for expected_file in EXPECTED_OUTPUT_FILES:
+        assert expected_file in produced_files, (
+            f"Missing output file: {expected_file}. Produced: {sorted(produced_files)}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC3 — ranking order
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_ranking_order(golden_result):
+    """AC3: Atom ranking matches expected_ranking.json order and scores."""
+    from pipeline.retriever import rank_atoms
+
+    conn = golden_result["conn"]
+    analysis = json.loads(
+        (GOLDEN_DIR / "expected_analysis.json").read_text(encoding="utf-8")
+    )
+    analysis["application_id"] = golden_result["app_id"]
+
+    ranked = rank_atoms(conn, analysis)
+    actual_order = [a.atom_id for a in ranked]
+
+    expected = json.loads(
+        (GOLDEN_DIR / "expected_ranking.json").read_text(encoding="utf-8")
+    )
+    expected_order = expected["ranked_atom_ids"]
+
+    assert actual_order == expected_order, (
+        f"Ranking order mismatch:\n"
+        f"  Expected: {expected_order}\n"
+        f"  Actual:   {actual_order}"
+    )
+
+    # Verify individual scores within 0.001 tolerance
+    for atom in ranked:
+        expected_score = expected["scores"][atom.atom_id]["final_score"]
+        assert abs(atom.final_score - expected_score) < 0.001, (
+            f"{atom.atom_id}: expected score {expected_score}, "
+            f"got {atom.final_score}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC4 — citation integrity
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_citation_integrity(golden_result):
+    """AC4: All atom_ids in delivered outputs exist in run_selections."""
+    conn = golden_result["conn"]
+    result = golden_result["result"]
+    run_id = result["run_id"]
+
+    # Get selection atom_ids from DB
+    rows = conn.execute(
+        "SELECT atom_id FROM run_selections WHERE run_id = ?",
+        (run_id,),
+    ).fetchall()
+    selection_ids = {row[0] for row in rows}
+    assert len(selection_ids) > 0, "No run_selections found for this run"
+
+    # Read delivered resume and cover letter JSON
+    delivery_dir = Path(golden_result["delivery_dir"])
+    resume = json.loads(
+        (delivery_dir / "resume.json").read_text(encoding="utf-8")
+    )
+    cl = json.loads(
+        (delivery_dir / "cover_letter.json").read_text(encoding="utf-8")
+    )
+
+    resume_ids = _collect_resume_atom_ids(resume)
+    cl_ids = _collect_cover_letter_atom_ids(cl)
+
+    all_cited = resume_ids | cl_ids
+    outside = all_cited - selection_ids
+    assert not outside, (
+        f"Atom IDs in output but not in run_selections: {outside}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC5 — lint scores
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_lint_scores(golden_result):
+    """AC5: Lint scores match expected values within 0.05 tolerance."""
+    delivery_dir = Path(golden_result["delivery_dir"])
+    lint_report = json.loads(
+        (delivery_dir / "lint_report.json").read_text(encoding="utf-8")
+    )
+    expected = json.loads(
+        (GOLDEN_DIR / "expected_lint_scores.json").read_text(encoding="utf-8")
+    )
+
+    assert lint_report["pass"] == expected["pass"], (
+        f"Expected pass={expected['pass']}, got {lint_report['pass']}"
+    )
+
+    scores = lint_report["scores"]
+    assert abs(scores["keyword_coverage"] - expected["keyword_coverage"]) < 0.05, (
+        f"keyword_coverage: expected {expected['keyword_coverage']}, "
+        f"got {scores['keyword_coverage']}"
+    )
+    assert abs(scores["quantification_rate"] - expected["quantification_rate"]) < 0.05, (
+        f"quantification_rate: expected {expected['quantification_rate']}, "
+        f"got {scores['quantification_rate']}"
+    )
+    assert scores["repetition_count"] == expected["repetition_count"], (
+        f"repetition_count: expected {expected['repetition_count']}, "
+        f"got {scores['repetition_count']}"
+    )
+
+    assert lint_report["failures"] == expected["failures"]
+    assert lint_report["warnings"] == expected["warnings"]
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC6 — delivery structure
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_delivery_structure(golden_result):
+    """AC6: Delivery path matches {base}/acme_analytics_corp/senior_data_engineer/YYYY-MM-DD/."""
+    import re as _re
+
+    delivery_dir = golden_result["delivery_dir"]
+    assert delivery_dir is not None
+
+    parts = Path(delivery_dir).parts
+    assert "acme_analytics_corp" in parts, (
+        f"Expected 'acme_analytics_corp' in delivery path: {delivery_dir}"
+    )
+    assert "senior_data_engineer" in parts, (
+        f"Expected 'senior_data_engineer' in delivery path: {delivery_dir}"
+    )
+
+    # Last path component should be a date string (YYYY-MM-DD)
+    date_part = parts[-1]
+    assert _re.match(r"\d{4}-\d{2}-\d{2}", date_part), (
+        f"Expected date folder (YYYY-MM-DD), got {date_part!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC7 — PDF validity
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_pdfs_valid(golden_result):
+    """AC7: PDFs start with %%PDF magic bytes and are > 1000 bytes."""
+    delivery_dir = Path(golden_result["delivery_dir"])
+
+    for pdf_name in ("resume.pdf", "cover_letter.pdf"):
+        pdf_path = delivery_dir / pdf_name
+        assert pdf_path.exists(), f"Missing PDF: {pdf_name}"
+        content = pdf_path.read_bytes()
+        assert content[:5] == b"%PDF-", (
+            f"{pdf_name} does not start with %%PDF magic bytes"
+        )
+        assert len(content) > 1000, (
+            f"{pdf_name} is only {len(content)} bytes (expected > 1000)"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC8 — summary fields
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_summary_fields(golden_result):
+    """AC8: run_summary.md contains all required reporting fields."""
+    delivery_dir = Path(golden_result["delivery_dir"])
+    summary_path = delivery_dir / "run_summary.md"
+    assert summary_path.exists(), "run_summary.md not found"
+
+    content = summary_path.read_text(encoding="utf-8")
+
+    required_fields = [
+        "Run ID",
+        "Keyword Coverage",
+        "Must-Haves Coverage",
+        "Lint Scores",
+        "Atoms Selected",
+        "Versions",
+    ]
+    for field_name in required_fields:
+        assert field_name in content, (
+            f"run_summary.md missing required field: {field_name!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# Golden test: AC9 — deterministic
+# ---------------------------------------------------------------------------
+
+
+def test_golden_run_deterministic(golden_result):
+    """AC9: Second run produces identical resume.json, cover_letter.json, and lint_report.json."""
+    from pipeline.generate import run_generation_pipeline
+
+    conn = golden_result["conn"]
+    app_id = golden_result["app_id"]
+    first_dir = Path(golden_result["delivery_dir"])
+    delivery_base = golden_result["delivery_base"]
+    tmp_path = golden_result["tmp_path"]
+    golden_shim_path = golden_result["golden_shim_path"]
+
+    # Read first run outputs
+    first_resume = json.loads(
+        (first_dir / "resume.json").read_text(encoding="utf-8")
+    )
+    first_cl = json.loads(
+        (first_dir / "cover_letter.json").read_text(encoding="utf-8")
+    )
+    first_lint = json.loads(
+        (first_dir / "lint_report.json").read_text(encoding="utf-8")
+    )
+
+    # Setup for second run
+    render_dir = tmp_path / "render2"
+    render_dir.mkdir()
+    resume_pdf = render_dir / "resume.pdf"
+    cl_pdf = render_dir / "cover_letter.pdf"
+    resume_pdf.write_bytes(b"%PDF-1.4 " + b"R" * 2000)
+    cl_pdf.write_bytes(b"%PDF-1.4 " + b"C" * 2000)
+
+    with (
+        patch(
+            "pipeline.generate.render_resume_pdf",
+            return_value=(str(render_dir / "resume.html"), str(resume_pdf)),
+        ),
+        patch(
+            "pipeline.generate.render_cover_letter_pdf",
+            return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
+        ),
+        patch.dict(os.environ, {"CARER_DELIVERY_BASE_PATH": str(delivery_base)}),
+    ):
+        result2 = run_generation_pipeline(
+            conn,
+            app_id,
+            skip_hitl=True,
+            claude_cli=golden_shim_path,
+        )
+
+    assert result2["status"] == "success", (
+        f"Second run failed: {result2['status']}"
+    )
+    second_dir = Path(result2["delivery_directory"])
+
+    second_resume = json.loads(
+        (second_dir / "resume.json").read_text(encoding="utf-8")
+    )
+    second_cl = json.loads(
+        (second_dir / "cover_letter.json").read_text(encoding="utf-8")
+    )
+    second_lint = json.loads(
+        (second_dir / "lint_report.json").read_text(encoding="utf-8")
+    )
+
+    assert first_resume == second_resume, "Resume JSON differs between runs"
+    assert first_cl == second_cl, "Cover letter JSON differs between runs"
+    assert first_lint == second_lint, "Lint report differs between runs"

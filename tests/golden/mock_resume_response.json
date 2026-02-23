@@ -1,0 +1,98 @@
+{
+  "header": {
+    "name": "Jane Doe",
+    "email": "jane@example.com",
+    "phone": "555-0100",
+    "location": "San Francisco, CA",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "summary": {
+    "text": "Senior data engineer with eight years building scalable data pipelines using Python, Spark, and AWS cloud infrastructure.",
+    "atom_ids": ["golden-001", "golden-002"]
+  },
+  "experiences": [
+    {
+      "company": "DataCo",
+      "title": "Senior Data Engineer",
+      "start_date": "Jan 2021",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Built real-time data pipeline processing 2M events per hour using Spark on AWS.",
+          "atom_ids": ["golden-001"],
+          "keywords_covered": ["data pipeline", "spark", "aws"]
+        },
+        {
+          "text": "Reduced ETL runtime by 60% migrating batch jobs to Airflow with dbt.",
+          "atom_ids": ["golden-002"],
+          "keywords_covered": ["etl", "airflow", "dbt"]
+        },
+        {
+          "text": "Owned end-to-end data pipeline operations for three business domains.",
+          "atom_ids": ["golden-005"],
+          "keywords_covered": ["data pipeline"]
+        }
+      ]
+    },
+    {
+      "company": "AnalyticsPro",
+      "title": "Data Engineer",
+      "start_date": "Jun 2018",
+      "end_date": "Dec 2020",
+      "location": "New York, NY",
+      "bullets": [
+        {
+          "text": "Designed Snowflake warehouse serving 50 analysts with SQL self-service analytics.",
+          "atom_ids": ["golden-003"],
+          "keywords_covered": ["snowflake", "sql"]
+        },
+        {
+          "text": "Built Python ETL framework processing 500GB daily across three environments.",
+          "atom_ids": ["golden-009"],
+          "keywords_covered": ["python", "etl"]
+        }
+      ]
+    },
+    {
+      "company": "StartupXYZ",
+      "title": "Junior Data Engineer",
+      "start_date": "Aug 2016",
+      "end_date": "May 2018",
+      "location": "Austin, TX",
+      "bullets": [
+        {
+          "text": "Developed real-time dashboard data pipeline using Spark and SQL.",
+          "atom_ids": ["golden-010"],
+          "keywords_covered": ["data pipeline", "spark", "sql"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["golden-007"],
+    "categories": [
+      {
+        "category": "Languages",
+        "skills": ["Python", "SQL", "Scala"]
+      },
+      {
+        "category": "Data Tools",
+        "skills": ["Spark", "Airflow", "dbt", "Snowflake"]
+      },
+      {
+        "category": "Cloud",
+        "skills": ["AWS", "Docker", "Terraform"]
+      }
+    ]
+  },
+  "education": [
+    {
+      "institution": "State University",
+      "degree": "B.S. Computer Science",
+      "field_of_study": "Computer Science",
+      "graduation_year": "2016"
+    }
+  ]
+}

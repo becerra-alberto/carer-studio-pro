@@ -1,0 +1,37 @@
+{
+  "role_archetype": "data",
+  "seniority_level": "senior",
+  "rubric": {
+    "keyword_coverage": 0.35,
+    "domain_fit": 0.30,
+    "impact": 0.25,
+    "leadership": 0.10
+  },
+  "must_haves": [
+    "5+ years of data engineering experience",
+    "Proficiency in Python and SQL",
+    "Apache Spark or similar distributed compute framework",
+    "Data warehouse experience (Snowflake, Redshift, or BigQuery)",
+    "AWS cloud platform experience",
+    "Experience building and maintaining ETL/ELT pipelines"
+  ],
+  "nice_to_haves": [
+    "Experience with dbt for data transformation",
+    "Airflow orchestration at scale",
+    "Real-time streaming with Kafka or Kinesis",
+    "Infrastructure as code (Terraform, CloudFormation)"
+  ],
+  "keywords": [
+    "python",
+    "spark",
+    "airflow",
+    "sql",
+    "data pipeline",
+    "dbt",
+    "aws",
+    "snowflake",
+    "etl"
+  ],
+  "company_context": "Acme Analytics Corp is a Series C analytics company processing over 2 billion data points daily for enterprise clients.",
+  "role_summary": "Design, build, and operate scalable data pipelines powering analytics products for 200+ business users."
+}

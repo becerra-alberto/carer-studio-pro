@@ -1,0 +1,128 @@
+[
+  {
+    "atom_id": "golden-001",
+    "atom_type": "achievement",
+    "text_canonical": "Built real-time data pipeline processing 2M events per hour using Python and Spark on AWS",
+    "review_status": "accepted",
+    "role_id": "role-1",
+    "domain_tags": ["data-engineering", "streaming", "cloud"],
+    "tool_tags": ["python", "spark", "aws"]
+  },
+  {
+    "atom_id": "golden-002",
+    "atom_type": "achievement",
+    "text_canonical": "Reduced ETL runtime by 60% by migrating batch jobs to Airflow with dbt transformations",
+    "review_status": "accepted",
+    "role_id": "role-1",
+    "domain_tags": ["data-engineering", "analytics", "optimization"],
+    "tool_tags": ["airflow", "dbt", "sql"]
+  },
+  {
+    "atom_id": "golden-003",
+    "atom_type": "project",
+    "text_canonical": "Designed Snowflake data warehouse serving 50 analysts with SQL-based self-service analytics",
+    "review_status": "accepted",
+    "role_id": "role-1",
+    "domain_tags": ["data-engineering", "analytics", "warehousing"],
+    "tool_tags": ["snowflake", "sql"]
+  },
+  {
+    "atom_id": "golden-004",
+    "atom_type": "achievement",
+    "text_canonical": "Implemented Python data quality framework catching 95% of data anomalies before production",
+    "review_status": "accepted",
+    "role_id": "role-2",
+    "domain_tags": ["data-engineering", "quality"],
+    "tool_tags": ["python", "sql"]
+  },
+  {
+    "atom_id": "golden-005",
+    "atom_type": "responsibility",
+    "text_canonical": "Owned end-to-end data pipeline operations for three business-critical domains on AWS",
+    "review_status": "accepted",
+    "role_id": "role-2",
+    "domain_tags": ["data-engineering", "operations", "cloud"],
+    "tool_tags": ["aws", "python"]
+  },
+  {
+    "atom_id": "golden-006",
+    "atom_type": "leadership",
+    "text_canonical": "Mentored team of four junior data engineers establishing code review and testing standards",
+    "review_status": "accepted",
+    "role_id": "role-2",
+    "domain_tags": ["data-engineering", "mentorship"],
+    "tool_tags": ["python"]
+  },
+  {
+    "atom_id": "golden-007",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Certified AWS Solutions Architect with hands-on Spark and Airflow experience in production",
+    "review_status": "accepted",
+    "role_id": "role-2",
+    "domain_tags": ["cloud", "data-engineering"],
+    "tool_tags": ["aws", "spark", "airflow"]
+  },
+  {
+    "atom_id": "golden-008",
+    "atom_type": "process_system_design",
+    "text_canonical": "Designed CI/CD pipeline for dbt models with automated testing reducing deployment errors by 80%",
+    "review_status": "accepted",
+    "role_id": "role-3",
+    "domain_tags": ["data-engineering", "devops", "quality"],
+    "tool_tags": ["dbt", "sql"]
+  },
+  {
+    "atom_id": "golden-009",
+    "atom_type": "achievement",
+    "text_canonical": "Built Python ETL framework processing 500GB daily across three Snowflake environments",
+    "review_status": "accepted",
+    "role_id": "role-3",
+    "domain_tags": ["data-engineering", "analytics"],
+    "tool_tags": ["python", "snowflake"]
+  },
+  {
+    "atom_id": "golden-010",
+    "atom_type": "project",
+    "text_canonical": "Developed real-time dashboard data pipeline using Spark Structured Streaming and SQL",
+    "review_status": "accepted",
+    "role_id": "role-3",
+    "domain_tags": ["data-engineering", "streaming", "analytics"],
+    "tool_tags": ["spark", "sql"]
+  },
+  {
+    "atom_id": "golden-011",
+    "atom_type": "achievement",
+    "text_canonical": "Automated SQL data validation suite covering 200 business rules across all Airflow DAGs",
+    "review_status": "accepted",
+    "role_id": "role-1",
+    "domain_tags": ["data-engineering", "quality"],
+    "tool_tags": ["sql", "airflow"]
+  },
+  {
+    "atom_id": "golden-012",
+    "atom_type": "responsibility",
+    "text_canonical": "Managed AWS infrastructure for data platform serving five product teams with 99.9% uptime",
+    "review_status": "accepted",
+    "role_id": "role-3",
+    "domain_tags": ["cloud", "data-engineering", "operations"],
+    "tool_tags": ["aws"]
+  },
+  {
+    "atom_id": "golden-013",
+    "atom_type": "achievement",
+    "text_canonical": "Designed responsive React frontend with TypeScript reducing page load time by 45%",
+    "review_status": "accepted",
+    "role_id": "role-1",
+    "domain_tags": ["frontend", "web"],
+    "tool_tags": ["react", "typescript"]
+  },
+  {
+    "atom_id": "golden-014",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Proficient in Java Spring Boot microservices with RabbitMQ message queue integration",
+    "review_status": "accepted",
+    "role_id": "role-2",
+    "domain_tags": ["backend", "messaging"],
+    "tool_tags": ["java", "rabbitmq"]
+  }
+]
