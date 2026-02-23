@@ -1241,3 +1241,373 @@ class TestNewEndpointResponseModelsValidate:
         resp = client.get(f"/tasks/{task_id}")
         assert resp.status_code == 200
         TaskResponse(**resp.json())
+
+
+# ── Helpers for regression endpoint tests ──────────────────────────────────
+
+
+def _insert_regression_run(
+    db_path: str,
+    regression_run_id: str,
+    started_at: str = "2026-02-22T14:00:00Z",
+    ended_at: Optional[str] = "2026-02-22T14:05:00Z",
+    overall_status: str = "pass",
+    mode: str = "mock",
+    fixture_names: str = '["senior_data_engineer"]',
+    prompt_versions: str = '{"jd_analyzer_v1.md":"abc123","resume_composer_v1.md":"def456"}',
+    report_json: Optional[str] = "=== Regression Report ===",
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO regression_runs
+               (regression_run_id, started_at, ended_at, overall_status, mode,
+                fixture_names, prompt_versions, report_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (regression_run_id, started_at, ended_at, overall_status, mode,
+         fixture_names, prompt_versions, report_json),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_regression_fixture_result(
+    db_path: str,
+    regression_run_id: str,
+    fixture_name: str = "senior_data_engineer",
+    analysis_status: str = "pass",
+    selection_status: str = "pass",
+    lint_status: str = "pass",
+    overall_status: str = "pass",
+    analysis_diffs: str = "{}",
+    selection_diffs: str = '{"expected":["a1"],"actual":["a1"]}',
+    lint_scores: str = '{"keyword_coverage":0.85,"quantification_rate":0.6}',
+    lint_threshold_results: str = '{"keyword_coverage":{"actual":0.85,"threshold":0.5,"pass":true}}',
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO regression_fixture_results
+               (regression_run_id, fixture_name, analysis_status,
+                selection_status, lint_status, overall_status,
+                analysis_diffs, selection_diffs,
+                lint_scores, lint_threshold_results)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (regression_run_id, fixture_name, analysis_status,
+         selection_status, lint_status, overall_status,
+         analysis_diffs, selection_diffs,
+         lint_scores, lint_threshold_results),
+    )
+    conn.commit()
+    conn.close()
+
+
+# ── AC1: Pre-flight — Regression Tables Exist ─────────────────────────────
+
+
+class TestRegressionTablesExist:
+    def test_regression_runs_table_exists(self, client, tmp_db):
+        """After startup, regression_runs table exists with expected columns."""
+        conn = sqlite3.connect(tmp_db)
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='regression_runs'"
+        ).fetchall()
+        assert len(tables) == 1
+
+        cols = conn.execute("PRAGMA table_info(regression_runs)").fetchall()
+        conn.close()
+        col_names = [c[1] for c in cols]
+        assert "regression_run_id" in col_names
+        assert "started_at" in col_names
+        assert "ended_at" in col_names
+        assert "overall_status" in col_names
+        assert "mode" in col_names
+        assert "fixture_names" in col_names
+        assert "prompt_versions" in col_names
+        assert "report_json" in col_names
+
+    def test_regression_fixture_results_table_exists(self, client, tmp_db):
+        """After startup, regression_fixture_results table exists with expected columns."""
+        conn = sqlite3.connect(tmp_db)
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='regression_fixture_results'"
+        ).fetchall()
+        assert len(tables) == 1
+
+        cols = conn.execute("PRAGMA table_info(regression_fixture_results)").fetchall()
+        conn.close()
+        col_names = [c[1] for c in cols]
+        assert "regression_run_id" in col_names
+        assert "fixture_name" in col_names
+        assert "analysis_status" in col_names
+        assert "selection_status" in col_names
+        assert "lint_status" in col_names
+        assert "overall_status" in col_names
+
+
+# ── AC2: POST /regressions/run Returns Task ID ────────────────────────────
+
+
+class TestPostRegressionsRun:
+    def test_regression_run_trigger(self, client, tmp_db):
+        """POST /regressions/run with {} returns 202 with task_id and status=pending."""
+        mock_result = {
+            "regression_run_id": "reg-abc123",
+            "started_at": "2026-02-22T14:00:00Z",
+            "fixture_names": [],
+            "overall_status": "pass",
+            "fixture_results": [],
+            "mode": "mock",
+        }
+        with patch("server.main.run_regressions", return_value=mock_result):
+            resp = client.post("/regressions/run", json={})
+
+        assert resp.status_code == 202
+        body = resp.json()
+        assert "task_id" in body
+        uuid.UUID(body["task_id"])
+        assert body["status"] == "pending"
+
+        # Verify background_tasks row
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT task_type, status FROM background_tasks WHERE task_id = ?",
+            (body["task_id"],),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == "run_regressions"
+
+    def test_regression_run_with_params(self, client, tmp_db):
+        """POST /regressions/run with fixture and live params stores them correctly."""
+        mock_result = {
+            "regression_run_id": "reg-abc123",
+            "started_at": "2026-02-22T14:00:00Z",
+            "fixture_names": ["senior_data_engineer"],
+            "overall_status": "pass",
+            "fixture_results": [],
+            "mode": "mock",
+        }
+        with patch("server.main.run_regressions", return_value=mock_result):
+            resp = client.post(
+                "/regressions/run",
+                json={"fixture": "senior_data_engineer", "live": False},
+            )
+
+        assert resp.status_code == 202
+        body = resp.json()
+        assert "task_id" in body
+
+        # Verify params_json stored correctly
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT params_json FROM background_tasks WHERE task_id = ?",
+            (body["task_id"],),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        params = json.loads(row[0])
+        assert params["fixture"] == "senior_data_engineer"
+        assert params["live"] is False
+
+
+# ── AC4: GET /regressions/runs Lists Runs ──────────────────────────────────
+
+
+class TestListRegressionRuns:
+    def test_list_runs(self, client, tmp_db):
+        """Seed 3 regression runs, GET /regressions/runs returns all ordered by started_at desc."""
+        _insert_regression_run(tmp_db, "run-1", started_at="2026-02-22T10:00:00Z", overall_status="pass")
+        _insert_regression_run(tmp_db, "run-2", started_at="2026-02-22T12:00:00Z", overall_status="warn")
+        _insert_regression_run(tmp_db, "run-3", started_at="2026-02-22T11:00:00Z", overall_status="fail")
+
+        resp = client.get("/regressions/runs")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["runs"]) == 3
+        # Ordered by started_at descending
+        assert body["runs"][0]["regression_run_id"] == "run-2"
+        assert body["runs"][1]["regression_run_id"] == "run-3"
+        assert body["runs"][2]["regression_run_id"] == "run-1"
+        # Each run has expected fields
+        for run in body["runs"]:
+            assert "regression_run_id" in run
+            assert "started_at" in run
+            assert "overall_status" in run
+            assert "mode" in run
+            assert "fixture_names" in run
+
+    def test_list_runs_empty(self, client, tmp_db):
+        """No regression runs → empty list."""
+        resp = client.get("/regressions/runs")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["runs"] == []
+
+
+# ── AC5-6: GET /regressions/runs/{id} Full Report ─────────────────────────
+
+
+class TestGetRegressionReport:
+    def test_get_report(self, client, tmp_db):
+        """Seed a run with fixture results, GET returns full report structure."""
+        _insert_regression_run(tmp_db, "run-abc")
+        _insert_regression_fixture_result(tmp_db, "run-abc", fixture_name="senior_data_engineer")
+        _insert_regression_fixture_result(
+            tmp_db, "run-abc",
+            fixture_name="ml_engineer",
+            analysis_status="pass",
+            selection_status="warn",
+            lint_status="pass",
+            overall_status="warn",
+        )
+
+        resp = client.get("/regressions/runs/run-abc")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["regression_run_id"] == "run-abc"
+        assert body["overall_status"] == "pass"
+        assert body["mode"] == "mock"
+        assert isinstance(body["fixture_names"], list)
+        assert isinstance(body["prompt_versions"], dict)
+        assert len(body["fixture_results"]) == 2
+
+        # Verify fixture result fields
+        fr = body["fixture_results"][0]
+        assert "fixture_name" in fr
+        assert "analysis_status" in fr
+        assert "selection_status" in fr
+        assert "lint_status" in fr
+        assert "overall_status" in fr
+        assert "lint_scores" in fr
+
+    def test_get_report_404(self, client, tmp_db):
+        """GET /regressions/runs/nonexistent → 404."""
+        resp = client.get("/regressions/runs/nonexistent")
+        assert resp.status_code == 404
+        assert resp.json()["detail"] == "Regression run not found"
+
+
+# ── AC7-8: GET /regressions/diff ──────────────────────────────────────────
+
+
+class TestGetRegressionDiff:
+    def test_get_diff(self, client, tmp_db):
+        """Seed two runs with different results, GET diff returns structured comparison."""
+        # Baseline: pass
+        _insert_regression_run(
+            tmp_db, "run-a",
+            started_at="2026-02-22T10:00:00Z",
+            overall_status="pass",
+            prompt_versions='{"jd_analyzer_v1.md":"aaa","resume_composer_v1.md":"bbb"}',
+        )
+        _insert_regression_fixture_result(
+            tmp_db, "run-a",
+            fixture_name="senior_data_engineer",
+            overall_status="pass",
+            lint_scores='{"keyword_coverage":0.85,"quantification_rate":0.6}',
+            selection_diffs='{"expected":["a1","a2"],"actual":["a1","a2"]}',
+        )
+
+        # Current: fail (regressed)
+        _insert_regression_run(
+            tmp_db, "run-b",
+            started_at="2026-02-22T12:00:00Z",
+            overall_status="fail",
+            prompt_versions='{"jd_analyzer_v1.md":"ccc","resume_composer_v1.md":"bbb"}',
+        )
+        _insert_regression_fixture_result(
+            tmp_db, "run-b",
+            fixture_name="senior_data_engineer",
+            overall_status="fail",
+            lint_scores='{"keyword_coverage":0.40,"quantification_rate":0.3}',
+            selection_diffs='{"expected":["a1","a2"],"actual":["a1","a3"]}',
+        )
+
+        resp = client.get("/regressions/diff?baseline=run-a&current=run-b")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["baseline_id"] == "run-a"
+        assert body["current_id"] == "run-b"
+
+        # Changed prompts
+        assert "jd_analyzer_v1.md" in body["changed_prompts"]
+        assert body["changed_prompts"]["jd_analyzer_v1.md"]["baseline"] == "aaa"
+        assert body["changed_prompts"]["jd_analyzer_v1.md"]["current"] == "ccc"
+        # Unchanged prompt should not appear
+        assert "resume_composer_v1.md" not in body["changed_prompts"]
+
+        # Per-fixture diff
+        assert len(body["fixtures"]) == 1
+        fx = body["fixtures"][0]
+        assert fx["fixture_name"] == "senior_data_engineer"
+        assert fx["baseline_status"] == "pass"
+        assert fx["current_status"] == "fail"
+        assert fx["direction"] == "regressed"
+
+        # Metric changes
+        assert fx["metric_changes"] is not None
+        assert "keyword_coverage" in fx["metric_changes"]
+
+        # Summary
+        assert body["summary"]["net_direction"] == "regressed"
+        assert body["summary"]["regressed"] == 1
+        assert body["summary"]["improved"] == 0
+
+    def test_get_diff_404_missing(self, client, tmp_db):
+        """GET /regressions/diff with missing current run → 404."""
+        _insert_regression_run(tmp_db, "run-exists")
+
+        resp = client.get("/regressions/diff?baseline=run-exists&current=run-missing")
+        assert resp.status_code == 404
+        assert "run-missing" in resp.json()["detail"]
+
+    def test_get_diff_404_both_missing(self, client, tmp_db):
+        """GET /regressions/diff with both missing → 404."""
+        resp = client.get("/regressions/diff?baseline=nope1&current=nope2")
+        assert resp.status_code == 404
+
+
+# ── AC9: All Regression Responses Validated via Pydantic ───────────────────
+
+
+class TestRegressionResponseModelsValidate:
+    def test_regression_response_models_validate(self, client, tmp_db):
+        """Validate all regression endpoint responses against their Pydantic models."""
+        from server.models import (
+            RegressionRunResponse,
+            RegressionRunListResponse,
+            RegressionReportResponse,
+            RegressionDiffResponse,
+        )
+
+        # POST /regressions/run
+        mock_result = {
+            "regression_run_id": "reg-test",
+            "started_at": "2026-02-22T14:00:00Z",
+            "fixture_names": [],
+            "overall_status": "pass",
+            "fixture_results": [],
+            "mode": "mock",
+        }
+        with patch("server.main.run_regressions", return_value=mock_result):
+            resp = client.post("/regressions/run", json={})
+        assert resp.status_code == 202
+        RegressionRunResponse(**resp.json())
+
+        # GET /regressions/runs
+        _insert_regression_run(tmp_db, "run-val")
+        resp = client.get("/regressions/runs")
+        assert resp.status_code == 200
+        RegressionRunListResponse(**resp.json())
+
+        # GET /regressions/runs/{id}
+        _insert_regression_fixture_result(tmp_db, "run-val")
+        resp = client.get("/regressions/runs/run-val")
+        assert resp.status_code == 200
+        RegressionReportResponse(**resp.json())
+
+        # GET /regressions/diff
+        _insert_regression_run(tmp_db, "run-val2", started_at="2026-02-22T15:00:00Z")
+        _insert_regression_fixture_result(tmp_db, "run-val2")
+        resp = client.get("/regressions/diff?baseline=run-val&current=run-val2")
+        assert resp.status_code == 200
+        RegressionDiffResponse(**resp.json())
