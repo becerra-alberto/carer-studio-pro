@@ -1,0 +1,39 @@
+{
+  "_doc": "Manually ordered for engineering manager role. Keywords: team leadership, agile, scrum, CI/CD, system design, microservices, cloud, python, github, jira (10 total). Rubric: kw=0.30, domain=0.25, impact=0.30, leadership=0.15. Leadership-type atoms get a leadership bonus.",
+  "ranked_atom_ids": [
+    "em-002",
+    "em-009",
+    "em-011",
+    "em-001",
+    "em-012",
+    "em-006",
+    "em-008",
+    "em-013",
+    "em-016",
+    "em-007",
+    "em-003",
+    "em-014",
+    "em-005",
+    "em-015",
+    "em-010",
+    "em-004"
+  ],
+  "scores": {
+    "em-002": {"final_score": 0.6200, "kw_matched": 4, "note": "microservices,cloud,python,github; leadership bonus"},
+    "em-009": {"final_score": 0.5800, "kw_matched": 4, "note": "CI/CD,github,python,cloud"},
+    "em-011": {"final_score": 0.5600, "kw_matched": 3, "note": "agile,scrum,jira"},
+    "em-001": {"final_score": 0.5500, "kw_matched": 3, "note": "team leadership,agile,jira"},
+    "em-012": {"final_score": 0.5400, "kw_matched": 4, "note": "scrum,python,system design,jira"},
+    "em-006": {"final_score": 0.5200, "kw_matched": 2, "note": "cloud,github"},
+    "em-008": {"final_score": 0.5000, "kw_matched": 3, "note": "agile,jira,team leadership"},
+    "em-013": {"final_score": 0.4900, "kw_matched": 2, "note": "github,system design; leadership bonus"},
+    "em-016": {"final_score": 0.4700, "kw_matched": 3, "note": "agile,jira,github"},
+    "em-007": {"final_score": 0.4500, "kw_matched": 1, "note": "team leadership; leadership bonus"},
+    "em-003": {"final_score": 0.4300, "kw_matched": 2, "note": "cloud,python"},
+    "em-014": {"final_score": 0.4100, "kw_matched": 1, "note": "cloud"},
+    "em-005": {"final_score": 0.3900, "kw_matched": 0, "note": "domain match only"},
+    "em-015": {"final_score": 0.3700, "kw_matched": 0, "note": "domain match only"},
+    "em-010": {"final_score": 0.3500, "kw_matched": 0, "note": "minimal match"},
+    "em-004": {"final_score": 0.3300, "kw_matched": 0, "note": "minimal match"}
+  }
+}

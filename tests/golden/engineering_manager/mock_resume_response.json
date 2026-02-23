@@ -1,0 +1,98 @@
+{
+  "header": {
+    "name": "Alex Rivera",
+    "email": "alex@example.com",
+    "phone": "555-0110",
+    "location": "San Francisco, CA",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "summary": {
+    "text": "Engineering manager with six years leading platform teams, scaling organizations, and driving technical strategy across microservices and cloud infrastructure.",
+    "atom_ids": ["em-002", "em-001"]
+  },
+  "experiences": [
+    {
+      "company": "ScaleUp Technologies",
+      "title": "Engineering Manager",
+      "start_date": "Mar 2021",
+      "end_date": "Present",
+      "location": "San Francisco, CA",
+      "bullets": [
+        {
+          "text": "Scaled team from 8 to 24 engineers maintaining 95% sprint velocity.",
+          "atom_ids": ["em-001"],
+          "keywords_covered": ["team leadership", "agile"]
+        },
+        {
+          "text": "Led microservices migration serving 5M daily users on cloud.",
+          "atom_ids": ["em-002"],
+          "keywords_covered": ["microservices", "cloud"]
+        },
+        {
+          "text": "Improved deployment to daily releases via GitHub Actions CI/CD.",
+          "atom_ids": ["em-009"],
+          "keywords_covered": ["CI/CD", "github"]
+        }
+      ]
+    },
+    {
+      "company": "CloudFirst Corp",
+      "title": "Senior Software Engineer",
+      "start_date": "Jan 2018",
+      "end_date": "Feb 2021",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Designed agile playbook transitioning five teams to Scrum.",
+          "atom_ids": ["em-011"],
+          "keywords_covered": ["agile", "scrum"]
+        },
+        {
+          "text": "Reduced production incidents by 70% with SRE practices.",
+          "atom_ids": ["em-006"],
+          "keywords_covered": ["cloud"]
+        }
+      ]
+    },
+    {
+      "company": "DevShop Inc",
+      "title": "Software Engineer",
+      "start_date": "Jun 2015",
+      "end_date": "Dec 2017",
+      "location": "Austin, TX",
+      "bullets": [
+        {
+          "text": "Built cross-functional delivery framework on quarterly OKRs.",
+          "atom_ids": ["em-008"],
+          "keywords_covered": ["agile", "jira"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["em-012"],
+    "categories": [
+      {
+        "category": "Leadership",
+        "skills": ["Team Management", "Agile/Scrum", "OKR Planning"]
+      },
+      {
+        "category": "Technical",
+        "skills": ["Python", "System Design", "Microservices", "CI/CD"]
+      },
+      {
+        "category": "Tools",
+        "skills": ["GitHub", "Jira", "Confluence", "AWS"]
+      }
+    ]
+  },
+  "education": [
+    {
+      "institution": "University of California",
+      "degree": "M.S. Computer Science",
+      "field_of_study": "Computer Science",
+      "graduation_year": "2015"
+    }
+  ]
+}

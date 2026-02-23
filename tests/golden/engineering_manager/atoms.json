@@ -1,0 +1,146 @@
+[
+  {
+    "atom_id": "em-001",
+    "atom_type": "achievement",
+    "text_canonical": "Scaled engineering team from 8 to 24 engineers across three squads while maintaining 95% sprint velocity",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "team-building", "agile"],
+    "tool_tags": ["jira"]
+  },
+  {
+    "atom_id": "em-002",
+    "atom_type": "leadership",
+    "text_canonical": "Led technical strategy for platform migration from monolith to microservices serving 5M daily users",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["technical-strategy", "engineering-management", "cloud"],
+    "tool_tags": ["python", "github"]
+  },
+  {
+    "atom_id": "em-003",
+    "atom_type": "project",
+    "text_canonical": "Delivered zero-downtime database migration across three production environments in six months",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "cloud", "operations"],
+    "tool_tags": ["python"]
+  },
+  {
+    "atom_id": "em-004",
+    "atom_type": "responsibility",
+    "text_canonical": "Owned engineering hiring pipeline interviewing 200 candidates and maintaining 85% offer acceptance rate",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "team-building"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "em-005",
+    "atom_type": "process_system_design",
+    "text_canonical": "Established engineering career ladder framework adopted by 60-person engineering organization",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "team-building"],
+    "tool_tags": ["confluence"]
+  },
+  {
+    "atom_id": "em-006",
+    "atom_type": "achievement",
+    "text_canonical": "Reduced production incidents by 70% through implementation of SRE practices and on-call rotation",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "operations", "cloud"],
+    "tool_tags": ["github"]
+  },
+  {
+    "atom_id": "em-007",
+    "atom_type": "leadership",
+    "text_canonical": "Coached four engineers to senior promotions through structured mentorship and growth plans",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "team-building"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "em-008",
+    "atom_type": "project",
+    "text_canonical": "Built cross-functional delivery framework aligning engineering product and design on quarterly OKRs",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "agile", "cross-functional"],
+    "tool_tags": ["jira", "confluence"]
+  },
+  {
+    "atom_id": "em-009",
+    "atom_type": "achievement",
+    "text_canonical": "Improved deployment frequency from monthly to daily releases using GitHub Actions CI/CD pipeline",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "cloud"],
+    "tool_tags": ["github", "python"]
+  },
+  {
+    "atom_id": "em-010",
+    "atom_type": "responsibility",
+    "text_canonical": "Managed $2.4M annual engineering budget including headcount planning and infrastructure costs",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "em-011",
+    "atom_type": "process_system_design",
+    "text_canonical": "Designed agile transformation playbook transitioning five teams from waterfall to Scrum in three months",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "agile"],
+    "tool_tags": ["jira", "confluence"]
+  },
+  {
+    "atom_id": "em-012",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Certified Scrum Master with hands-on Python and system design experience supporting technical decisions",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["agile", "technical-strategy"],
+    "tool_tags": ["python", "jira"]
+  },
+  {
+    "atom_id": "em-013",
+    "atom_type": "leadership",
+    "text_canonical": "Facilitated architecture decision records process improving cross-team technical alignment",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["technical-strategy", "engineering-management"],
+    "tool_tags": ["confluence", "github"]
+  },
+  {
+    "atom_id": "em-014",
+    "atom_type": "achievement",
+    "text_canonical": "Delivered platform reliability initiative achieving 99.95% uptime SLA for customer-facing services",
+    "review_status": "accepted",
+    "role_id": "role-em-1",
+    "domain_tags": ["engineering-management", "operations", "cloud"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "em-015",
+    "atom_type": "project",
+    "text_canonical": "Led implementation of Confluence knowledge management system reducing onboarding time by 40%",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "team-building"],
+    "tool_tags": ["confluence"]
+  },
+  {
+    "atom_id": "em-016",
+    "atom_type": "responsibility",
+    "text_canonical": "Coordinated release management across three teams using Jira ensuring weekly release cadence",
+    "review_status": "accepted",
+    "role_id": "role-em-2",
+    "domain_tags": ["engineering-management", "agile"],
+    "tool_tags": ["jira", "github"]
+  }
+]

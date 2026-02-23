@@ -1,0 +1,7 @@
+{
+  "min_keyword_coverage": 0.65,
+  "min_quantification_rate": 0.45,
+  "max_estimated_pages_resume": 2.0,
+  "required_must_haves_covered": 4,
+  "required_atom_types_present": ["leadership", "achievement"]
+}

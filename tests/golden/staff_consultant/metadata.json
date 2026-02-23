@@ -1,0 +1,9 @@
+{
+  "fixture_name": "staff_consultant",
+  "role_title": "Staff Consultant",
+  "company": "Meridian Strategy Group",
+  "role_archetype": "other",
+  "seniority_level": "staff",
+  "date_created": "2026-02-23",
+  "notes": "New fixture for Phase 3 regression harness. Covers consulting and strategy archetype."
+}

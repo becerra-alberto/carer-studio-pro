@@ -1,0 +1,39 @@
+Engineering Manager — TechVision Inc
+
+Location: Hybrid (San Francisco, CA)
+Team: Platform Engineering
+
+About TechVision Inc:
+TechVision Inc is a Series B enterprise SaaS company serving 500+ B2B clients with a cloud-native platform processing 5M daily active users. Our engineering organization of 60 engineers ships weekly releases across microservices, mobile, and data infrastructure.
+
+About the Role:
+We are looking for an Engineering Manager to lead our Platform Engineering team of 8-12 engineers. You will drive technical strategy, mentor engineers, and ensure reliable delivery of platform capabilities that underpin all product teams.
+
+Responsibilities:
+- Lead and grow a team of 8-12 platform engineers across backend and infrastructure
+- Drive technical strategy for microservices architecture and cloud infrastructure
+- Establish engineering processes including agile ceremonies, code review, and CI/CD
+- Partner with product and design on quarterly OKR planning and roadmap prioritization
+- Own team hiring, performance management, and career development
+- Manage on-call rotation and incident response for platform services
+
+Must-Have Qualifications:
+- 3+ years of engineering management experience
+- Team leadership experience with 5+ engineers
+- Agile/Scrum methodology expertise
+- CI/CD pipeline management and DevOps practices
+- System design and architecture experience
+- Cloud infrastructure experience (AWS, GCP, or Azure)
+
+Nice-to-Have Qualifications:
+- Experience scaling teams from 5 to 15+ engineers
+- Python or Go backend development background
+- Microservices architecture at scale
+- SRE practices and reliability engineering
+- Budget and vendor management experience
+
+What We Offer:
+- Competitive salary and equity package
+- Hybrid work flexibility
+- Engineering conference budget
+- Leadership development program

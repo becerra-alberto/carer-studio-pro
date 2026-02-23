@@ -1,0 +1,39 @@
+{
+  "role_archetype": "other",
+  "seniority_level": "staff",
+  "rubric": {
+    "keyword_coverage": 0.30,
+    "domain_fit": 0.30,
+    "impact": 0.25,
+    "leadership": 0.15
+  },
+  "must_haves": [
+    "5+ years of management consulting experience",
+    "Strategic analysis and structured problem-solving",
+    "Stakeholder management at executive level",
+    "Data analysis proficiency (SQL, Python, or similar)",
+    "Client engagement and project management",
+    "Presentation and communication skills (PowerPoint)"
+  ],
+  "nice_to_haves": [
+    "Experience with Tableau or similar visualization tools",
+    "Financial modeling and forecasting",
+    "Healthcare or financial services vertical expertise",
+    "Change management certification",
+    "MBA or equivalent advanced degree"
+  ],
+  "keywords": [
+    "consulting",
+    "strategy",
+    "stakeholder management",
+    "data analysis",
+    "python",
+    "sql",
+    "excel",
+    "powerpoint",
+    "tableau",
+    "transformation"
+  ],
+  "company_context": "Meridian Strategy Group is a boutique management consulting firm specializing in digital transformation for Fortune 500 clients.",
+  "role_summary": "Lead client engagements in digital transformation and analytics strategy managing teams of 4-8 consultants."
+}

@@ -1,0 +1,37 @@
+{
+  "_doc": "Manually ordered for staff consultant role. Keywords: consulting, strategy, stakeholder management, data analysis, python, sql, excel, powerpoint, tableau, transformation (10 total). Rubric: kw=0.30, domain=0.30, impact=0.25, leadership=0.15. Leadership-type atoms get a leadership bonus.",
+  "ranked_atom_ids": [
+    "sc-001",
+    "sc-002",
+    "sc-008",
+    "sc-006",
+    "sc-003",
+    "sc-004",
+    "sc-005",
+    "sc-007",
+    "sc-009",
+    "sc-012",
+    "sc-010",
+    "sc-014",
+    "sc-015",
+    "sc-013",
+    "sc-011"
+  ],
+  "scores": {
+    "sc-001": {"final_score": 0.6300, "kw_matched": 5, "note": "consulting,transformation,strategy,powerpoint,excel"},
+    "sc-002": {"final_score": 0.6100, "kw_matched": 5, "note": "consulting,data analysis,strategy,sql,tableau,python"},
+    "sc-008": {"final_score": 0.5800, "kw_matched": 5, "note": "consulting,data analysis,stakeholder management,excel,sql"},
+    "sc-006": {"final_score": 0.5500, "kw_matched": 3, "note": "data analysis,python,excel"},
+    "sc-003": {"final_score": 0.5300, "kw_matched": 4, "note": "data analysis,stakeholder management,sql,tableau"},
+    "sc-004": {"final_score": 0.5100, "kw_matched": 3, "note": "consulting,strategy,powerpoint"},
+    "sc-005": {"final_score": 0.5000, "kw_matched": 2, "note": "consulting,stakeholder management; leadership bonus"},
+    "sc-007": {"final_score": 0.4800, "kw_matched": 3, "note": "consulting,transformation,strategy,powerpoint"},
+    "sc-009": {"final_score": 0.4600, "kw_matched": 3, "note": "consulting,stakeholder management,powerpoint"},
+    "sc-012": {"final_score": 0.4400, "kw_matched": 3, "note": "data analysis,excel,python"},
+    "sc-010": {"final_score": 0.4200, "kw_matched": 2, "note": "consulting,transformation"},
+    "sc-014": {"final_score": 0.4000, "kw_matched": 2, "note": "consulting,stakeholder management"},
+    "sc-015": {"final_score": 0.3900, "kw_matched": 3, "note": "data analysis,sql,python,tableau"},
+    "sc-013": {"final_score": 0.3700, "kw_matched": 2, "note": "consulting,stakeholder management"},
+    "sc-011": {"final_score": 0.3500, "kw_matched": 2, "note": "consulting,stakeholder management; leadership bonus"}
+  }
+}
