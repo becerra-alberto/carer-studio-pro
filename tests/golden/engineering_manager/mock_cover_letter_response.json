@@ -16,7 +16,7 @@
     },
     {
       "text": "I have deep expertise in agile transformation having designed a Scrum playbook adopted across five teams and improved deployment from monthly to daily using GitHub CI/CD. My cloud infrastructure experience ensures reliable platform delivery.",
-      "atom_ids": ["em-011", "em-009"],
+      "atom_ids": ["em-012", "em-009"],
       "must_haves_addressed": ["Agile/Scrum methodology expertise", "CI/CD pipeline management and DevOps practices", "Cloud infrastructure experience (AWS, GCP, or Azure)"]
     }
   ],
