@@ -152,3 +152,86 @@ class TaskResponse(BaseModel):
     completed_at: Optional[str] = None
     result_json: Optional[Any] = None
     params_json: Optional[Any] = None
+
+
+# ── Regression models ─────────────────────────────────────────────────────
+
+
+class RegressionRunRequest(BaseModel):
+    """Request body for POST /regressions/run."""
+
+    fixture: Optional[str] = None
+    live: bool = False
+
+
+class RegressionRunResponse(BaseModel):
+    """Response from POST /regressions/run."""
+
+    task_id: str
+    status: str
+
+
+class RegressionRunSummary(BaseModel):
+    """Summary of a regression run for listing."""
+
+    regression_run_id: str
+    started_at: str
+    ended_at: Optional[str] = None
+    overall_status: str
+    mode: str
+    fixture_names: list[str]
+
+
+class RegressionRunListResponse(BaseModel):
+    """Response from GET /regressions/runs."""
+
+    runs: list[RegressionRunSummary]
+
+
+class RegressionFixtureResult(BaseModel):
+    """Per-fixture result within a regression report."""
+
+    fixture_name: str
+    analysis_status: str
+    selection_status: str
+    lint_status: str
+    overall_status: str
+    analysis_diffs: Optional[dict[str, Any]] = None
+    selection_diffs: Optional[dict[str, Any]] = None
+    lint_scores: Optional[dict[str, Any]] = None
+    lint_threshold_results: Optional[dict[str, Any]] = None
+
+
+class RegressionReportResponse(BaseModel):
+    """Full regression report for GET /regressions/runs/{id}."""
+
+    regression_run_id: str
+    started_at: str
+    ended_at: Optional[str] = None
+    overall_status: str
+    mode: str
+    fixture_names: list[str]
+    prompt_versions: dict[str, str]
+    report_json: Optional[str] = None
+    fixture_results: list[RegressionFixtureResult]
+
+
+class RegressionDiffFixture(BaseModel):
+    """Per-fixture diff between two regression runs."""
+
+    fixture_name: str
+    baseline_status: str
+    current_status: str
+    direction: str
+    selection_changes: Optional[dict[str, Any]] = None
+    metric_changes: Optional[dict[str, Any]] = None
+
+
+class RegressionDiffResponse(BaseModel):
+    """Structured diff between two regression runs."""
+
+    baseline_id: str
+    current_id: str
+    changed_prompts: dict[str, dict[str, str]]
+    fixtures: list[RegressionDiffFixture]
+    summary: dict[str, Any]
