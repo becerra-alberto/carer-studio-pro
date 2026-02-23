@@ -982,6 +982,75 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def add_atom_cli(argv: list[str] | None = None) -> None:
+    """Add a single atom to the database from the command line."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="add-atom",
+        description="Add a new atom directly without running a full ingestion cycle. "
+        "The atom enters the review queue with status 'pending'.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--type",
+        required=True,
+        dest="atom_type",
+        help="Atom type: achievement, project, responsibility, leadership, "
+        "skill_evidence, or process_system_design.",
+    )
+    parser.add_argument(
+        "--text",
+        required=True,
+        help="Canonical text for the atom.",
+    )
+    parser.add_argument(
+        "--role-id",
+        default=None,
+        help="UUID of an existing role to associate the atom with.",
+    )
+    parser.add_argument(
+        "--tags",
+        default=None,
+        help="Comma-separated tags (e.g. 'python,machine learning,aws').",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import add_atom
+
+        atom_id = add_atom(
+            conn,
+            atom_type=args.atom_type,
+            text=args.text,
+            role_id=args.role_id,
+            tags=args.tags,
+        )
+        print(atom_id)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
