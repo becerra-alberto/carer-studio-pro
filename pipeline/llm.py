@@ -109,9 +109,16 @@ def invoke(
     start = time.monotonic()
     temp_path = ""
     try:
-        cmd = [cli, "-p", prompt, "--no-session-persistence"]
-        if json_schema is not None:
-            cmd.extend(["--json-schema", json.dumps(json_schema)])
+        cmd = [
+            cli, "-p", prompt,
+            "--no-session-persistence",
+            "--output-format", "json",
+            "--system-prompt", "You are a structured data extraction API. Execute the user's extraction prompt and return ONLY the requested JSON output. Never ask clarifying questions. Never describe what you see. Never offer options. Just produce the JSON output as instructed by the prompt.",
+            "--tools", "",
+        ]
+        # NOTE: --json-schema causes empty stdout in claude 2.1.50+.
+        # Use --output-format json + --system-prompt + --tools "" to force
+        # structured extraction without project context interference.
         result = subprocess.run(
             cmd,
             capture_output=True,
@@ -131,24 +138,43 @@ def invoke(
             temp_path = tmp.name
 
         logger.info(
-            "LLM invocation: prompt=%s hash=%s temp=%s duration=%.2fs exit=%d",
+            "LLM invocation: prompt=%s hash=%s temp=%s duration=%.2fs exit=%d stdout_len=%d stderr_len=%d",
             prompt_path,
             prompt_hash,
             temp_path,
             duration,
             result.returncode,
+            len(result.stdout),
+            len(result.stderr),
         )
+        if result.stderr:
+            logger.debug("LLM stderr: %s", result.stderr[:500])
 
         if result.returncode != 0:
             raise LLMInvocationError(
                 f"claude -p exited with code {result.returncode}: {result.stderr}"
             )
 
-        # claude -p wraps output in markdown code fences — strip them
+        # --output-format json wraps output in a JSON envelope.
+        # Extract the "result" field which contains the model's text output.
         raw = result.stdout.strip()
-        raw = re.sub(r"^```(?:json)?\s*\n", "", raw)
-        raw = re.sub(r"\n```\s*$", "", raw)
-        raw = raw.strip()
+        try:
+            envelope = json.loads(raw)
+            if isinstance(envelope, dict) and "result" in envelope:
+                raw = envelope["result"].strip()
+        except (json.JSONDecodeError, TypeError):
+            pass  # Not an envelope — use raw stdout as-is
+
+        # The model's text output may contain JSON in markdown fences
+        # with surrounding prose. Extract the JSON block.
+        fence_match = re.search(r"```json\s*\n(.*?)\n```", raw, re.DOTALL)
+        if fence_match:
+            raw = fence_match.group(1).strip()
+        else:
+            # Fallback: strip leading/trailing fences only
+            raw = re.sub(r"^```(?:json)?\s*\n", "", raw)
+            raw = re.sub(r"\n```\s*$", "", raw)
+            raw = raw.strip()
 
         try:
             parsed = json.loads(raw)

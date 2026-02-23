@@ -218,8 +218,8 @@ class TestInvoke:
         assert call_args[0] == "/usr/local/bin/custom-claude"
 
     @patch("pipeline.llm.subprocess.run")
-    def test_json_schema_passed_to_subprocess(self, mock_run):
-        """When json_schema is provided, --json-schema flag is added to command."""
+    def test_json_schema_not_passed_to_subprocess(self, mock_run):
+        """json_schema param is accepted but NOT forwarded to CLI (broken in 2.1.50+)."""
         mock_run.return_value = _mock_subprocess_success()
         schema = {"type": "object", "properties": {"x": {"type": "string"}}}
         invoke("atomizer_v1.md", {
@@ -228,9 +228,7 @@ class TestInvoke:
             "artifact_id": "a",
         }, json_schema=schema)
         cmd = mock_run.call_args[0][0]
-        assert "--json-schema" in cmd
-        schema_idx = cmd.index("--json-schema")
-        assert json.loads(cmd[schema_idx + 1]) == schema
+        assert "--json-schema" not in cmd
 
     @patch("pipeline.llm.subprocess.run")
     def test_no_json_schema_when_not_provided(self, mock_run):
