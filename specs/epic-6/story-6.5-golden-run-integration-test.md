@@ -2,7 +2,7 @@
 id: "6.5"
 epic: 6
 title: "Golden Run Integration Test"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: large

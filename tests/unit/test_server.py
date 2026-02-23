@@ -575,24 +575,37 @@ def _insert_run(
     prompt_versions: str = "{}",
     model_versions: str = "{}",
     hitl_overrides: str = "{}",
-    resume_pdf_path: Optional[str] = None,
-    cover_letter_pdf_path: Optional[str] = None,
-    delivery_directory: Optional[str] = None,
 ) -> None:
     conn = sqlite3.connect(db_path)
     conn.execute(
         """INSERT INTO runs
                (run_id, application_id, status, started_at, ended_at,
                 pipeline_version, template_versions, prompt_versions, model_versions,
-                failure_reason, hitl_overrides, timing_breakdown,
-                resume_pdf_path, cover_letter_pdf_path, delivery_directory)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                failure_reason, hitl_overrides, timing_breakdown)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
             run_id, application_id, status, started_at, ended_at,
             pipeline_version, template_versions, prompt_versions, model_versions,
             failure_reason, hitl_overrides, timing_breakdown,
-            resume_pdf_path, cover_letter_pdf_path, delivery_directory,
         ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_run_outputs(
+    db_path: str,
+    run_id: str,
+    resume_pdf_path: Optional[str] = None,
+    cover_letter_pdf_path: Optional[str] = None,
+    delivery_directory: Optional[str] = None,
+) -> None:
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO run_outputs
+               (run_id, resume_pdf_path, cover_letter_pdf_path, delivery_directory)
+           VALUES (?, ?, ?, ?)""",
+        (run_id, resume_pdf_path, cover_letter_pdf_path, delivery_directory),
     )
     conn.commit()
     conn.close()
@@ -724,9 +737,9 @@ class TestGetRunDetail:
         atom_id = str(uuid.uuid4())
 
         _insert_application(tmp_db, app_id)
-        _insert_run(
-            tmp_db, run_id, app_id,
-            status="success",
+        _insert_run(tmp_db, run_id, app_id, status="success")
+        _insert_run_outputs(
+            tmp_db, run_id,
             resume_pdf_path="/path/to/resume.pdf",
             cover_letter_pdf_path="/path/to/cover.pdf",
             delivery_directory="/path/to/dir",

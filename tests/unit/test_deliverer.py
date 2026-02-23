@@ -107,7 +107,7 @@ def _insert_run(
     status: str = "in_progress",
 ) -> None:
     conn.execute(
-        "INSERT INTO runs (run_id, application_id, status, created_at, updated_at) "
+        "INSERT INTO runs (run_id, application_id, status, started_at, updated_at) "
         "VALUES (?, ?, ?, ?, ?)",
         (
             run_id,

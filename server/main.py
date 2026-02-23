@@ -358,10 +358,11 @@ async def get_run_detail(run_id: str) -> RunDetailResponse:
                    r.pipeline_version, r.template_versions, r.prompt_versions,
                    r.model_versions, r.failure_reason, r.hitl_overrides,
                    r.timing_breakdown,
-                   r.resume_json, r.cover_letter_json, r.lint_report_json,
-                   r.resume_pdf_path, r.cover_letter_pdf_path, r.delivery_directory
+                   o.resume_json, o.cover_letter_json, o.lint_report_json,
+                   o.resume_pdf_path, o.cover_letter_pdf_path, o.delivery_directory
             FROM runs r
             JOIN applications a ON r.application_id = a.application_id
+            LEFT JOIN run_outputs o ON r.run_id = o.run_id
             WHERE r.run_id = ?
             """,
             (run_id,),
