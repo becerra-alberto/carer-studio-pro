@@ -73,6 +73,10 @@ class Settings:
         default_factory=lambda: _env("CARER_DELIVERY_BASE_PATH", "~/Documents/JobApps")
     )
 
+    # Phase 4 — Speed & Intelligence
+    warm_index: bool = field(default_factory=lambda: _env_bool("CARER_WARM_INDEX", True))
+    cache_enabled: bool = field(default_factory=lambda: _env_bool("CARER_CACHE_ENABLED", True))
+
     @property
     def db_path_resolved(self) -> Path:
         """Return db_path as an absolute Path with ~ expanded."""
