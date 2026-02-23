@@ -48,6 +48,8 @@ class ScoredAtom:
     recency_multiplier: float = 0.5
     diversity_penalty: float = 1.0
     keywords_covered: list[str] = field(default_factory=list)
+    strength_score: float | None = None
+    semantic_similarity_score: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -203,7 +205,8 @@ def rank_atoms(
 
     rows = conn.execute(
         """
-        SELECT atom_id, atom_type, text_canonical, domain_tags, tool_tags
+        SELECT atom_id, atom_type, text_canonical, domain_tags, tool_tags,
+               role_id, strength_score
         FROM atoms
         WHERE review_status = 'accepted'
         """
@@ -211,7 +214,7 @@ def rank_atoms(
 
     scored: list[ScoredAtom] = []
     for row in rows:
-        atom_id, atom_type, text_canonical, domain_tags_raw, tool_tags_raw = row
+        atom_id, atom_type, text_canonical, domain_tags_raw, tool_tags_raw, role_id, strength_score = row
         import json as _json
 
         domain_tags = _json.loads(domain_tags_raw) if domain_tags_raw else []
@@ -238,6 +241,7 @@ def rank_atoms(
                 atom_id=atom_id,
                 atom_type=atom_type,
                 text_canonical=text_canonical,
+                role_id=role_id,
                 domain_tags=domain_tags,
                 tool_tags=tool_tags,
                 final_score=round(final, 4),
@@ -246,6 +250,7 @@ def rank_atoms(
                 impact_score=round(impact_score * impact_weight, 4),
                 leadership_score=round(leadership_score * leadership_weight, 4),
                 keywords_covered=matched_kws,
+                strength_score=strength_score,
             )
         )
 
