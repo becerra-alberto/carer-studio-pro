@@ -1,8 +1,12 @@
-"""Hybrid retrieval module — Stage 1 candidate expansion.
+"""Hybrid retrieval module — candidate expansion and constrained reranking.
 
 Implements two-path candidate expansion (FR-5): semantic path via cosine
 similarity on atom embeddings, and keyword path via the existing rank_atoms()
 scorer. Returns the union of both paths, deduplicated by atom_id.
+
+Also implements deterministic constrained reranking (FR-6): a greedy set-cover
+algorithm that selects atoms from the expanded candidate pool to maximize
+must-have coverage under diversity and type-balance constraints.
 
 This module is read-only — it queries atoms, atom_embeddings, and
 application_analysis but writes nothing.
@@ -10,11 +14,12 @@ application_analysis but writes nothing.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 import numpy as np
 
-from pipeline.retriever import ScoredAtom, rank_atoms
+from pipeline.retriever import ScoredAtom, _tokenize_must_have, rank_atoms
 
 
 def cosine_similarity(vec_a: np.ndarray, vec_b: np.ndarray) -> float:
@@ -195,3 +200,156 @@ def expand_candidates(
             seen.add(atom_id)
 
     return result
+
+
+# ---------------------------------------------------------------------------
+# Stage 2: Constrained reranking (Story 9.2)
+# ---------------------------------------------------------------------------
+
+
+def _composite_score(
+    atom: ScoredAtom,
+    rubric: dict[str, float],
+    semantic_weight: float,
+) -> float:
+    """Compute composite score for a candidate atom.
+
+    Uses raw component values weighted by rubric, plus semantic similarity
+    weighted independently, all multiplied by recency_multiplier.
+    """
+    kw_weight = rubric.get("keyword_coverage", 0.4)
+    domain_weight = rubric.get("domain_fit", 0.2)
+    impact_weight = rubric.get("impact", 0.3)
+    leadership_weight = rubric.get("leadership", 0.1)
+
+    impact_component = atom.strength_score if atom.strength_score is not None else 0.5
+
+    raw = (
+        atom.keyword_coverage_score * kw_weight
+        + atom.domain_fit_score * domain_weight
+        + impact_component * impact_weight
+        + atom.leadership_score * leadership_weight
+        + atom.semantic_similarity_score * semantic_weight
+    )
+    return round(raw * atom.recency_multiplier, 4)
+
+
+def _atom_covers_must_have(atom: ScoredAtom, tokens: list[str]) -> bool:
+    """Check if atom's searchable text matches ALL tokens for a must-have."""
+    searchable = (
+        atom.text_canonical
+        + " "
+        + " ".join(atom.domain_tags)
+        + " "
+        + " ".join(atom.tool_tags)
+    )
+    for token in tokens:
+        pattern = r"\b" + re.escape(token) + r"\b"
+        if not re.search(pattern, searchable, re.IGNORECASE):
+            return False
+    return True
+
+
+def constrained_rerank(
+    candidates: list[ScoredAtom],
+    analysis: dict,
+    n_select: int,
+    rubric_weights: dict[str, float] | None = None,
+    *,
+    max_per_role: int = 3,
+    semantic_weight: float = 0.20,
+) -> list[ScoredAtom]:
+    """Stage 2 hybrid retrieval: deterministic constrained reranking.
+
+    Greedy set-cover algorithm that selects atoms to maximize must-have
+    coverage under diversity and type-balance constraints.
+
+    Args:
+        candidates: Expanded candidate pool from expand_candidates().
+        analysis: Confirmed analysis dict with must_haves, keywords, rubric.
+        n_select: Target number of atoms to select.
+        rubric_weights: Override rubric weights; defaults to analysis["rubric"].
+        max_per_role: Maximum atoms from any single role_id.
+        semantic_weight: Weight for semantic_similarity_score in composite.
+
+    Returns:
+        Selected atoms in greedy selection order.
+    """
+    rubric = rubric_weights or analysis.get("rubric", {})
+    must_haves = analysis.get("must_haves", [])
+
+    # Tokenize must-haves once
+    mh_tokens: list[tuple[str, list[str]]] = []
+    for mh in must_haves:
+        tokens = _tokenize_must_have(mh)
+        if tokens:
+            mh_tokens.append((mh, tokens))
+
+    # Compute composite scores and sort deterministically
+    scored: list[tuple[float, str, ScoredAtom]] = []
+    for atom in candidates:
+        cs = _composite_score(atom, rubric, semantic_weight)
+        scored.append((cs, atom.atom_id, atom))
+
+    # Sort by (composite_score desc, atom_id asc)
+    scored.sort(key=lambda x: (-x[0], x[1]))
+
+    remaining = list(scored)
+    selected: list[ScoredAtom] = []
+    uncovered: set[str] = {mh for mh, _ in mh_tokens}
+    role_counts: dict[str | None, int] = {}
+
+    while len(selected) < n_select and remaining:
+        best_idx = -1
+        best_coverage = -1
+        best_score = -1.0
+        best_atom_id = ""
+
+        for i, (cs, atom_id, atom) in enumerate(remaining):
+            # Check diversity constraint
+            if role_counts.get(atom.role_id, 0) >= max_per_role:
+                continue
+
+            # Count uncovered must-haves this atom covers
+            coverage_count = 0
+            for mh, tokens in mh_tokens:
+                if mh in uncovered and _atom_covers_must_have(atom, tokens):
+                    coverage_count += 1
+
+            # Select best: most coverage, then highest score, then smallest atom_id
+            if (
+                coverage_count > best_coverage
+                or (coverage_count == best_coverage and cs > best_score)
+                or (
+                    coverage_count == best_coverage
+                    and cs == best_score
+                    and atom_id < best_atom_id
+                )
+            ):
+                best_idx = i
+                best_coverage = coverage_count
+                best_score = cs
+                best_atom_id = atom_id
+
+        if best_idx == -1:
+            break
+
+        _, _, chosen = remaining.pop(best_idx)
+        selected.append(chosen)
+        role_counts[chosen.role_id] = role_counts.get(chosen.role_id, 0) + 1
+
+        # Update uncovered must-haves
+        for mh, tokens in mh_tokens:
+            if mh in uncovered and _atom_covers_must_have(chosen, tokens):
+                uncovered.discard(mh)
+
+    # Type balance: ensure at least one achievement atom
+    has_achievement = any(a.atom_type == "achievement" for a in selected)
+    if not has_achievement:
+        for i, (cs, atom_id, atom) in enumerate(remaining):
+            if atom.atom_type == "achievement":
+                if role_counts.get(atom.role_id, 0) < max_per_role:
+                    selected.append(atom)
+                    break
+
+    return selected

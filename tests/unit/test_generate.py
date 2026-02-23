@@ -22,6 +22,7 @@ from pipeline.composer import CompositionError
 from pipeline.generate import (
     COVER_LETTER_ATOM_COUNT,
     RESUME_ATOM_COUNT,
+    _display_gate_b,
     _get_pipeline_version,
     run_generation_pipeline,
 )
@@ -937,3 +938,201 @@ def test_cover_letter_uses_top_n_subset(temp_db, tmp_path):
     assert len(compose_cl_calls) == 1
     # Cover letter received at most COVER_LETTER_ATOM_COUNT atoms
     assert len(compose_cl_calls[0]) <= COVER_LETTER_ATOM_COUNT
+
+
+# ---------------------------------------------------------------------------
+# Story 9.3: Hybrid retrieval routing tests
+# ---------------------------------------------------------------------------
+
+
+def _insert_atom_embedding(conn, atom_id, embedding_bytes):
+    """Insert a row into atom_embeddings for testing hybrid path."""
+    import uuid as _uuid
+
+    conn.execute(
+        """
+        INSERT INTO atom_embeddings
+            (embedding_id, atom_id, embedding, text_canonical_hash,
+             model_version, generated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        (
+            str(_uuid.uuid4()),
+            atom_id,
+            embedding_bytes,
+            "fakehash",
+            "all-MiniLM-L6-v2",
+            NOW,
+        ),
+    )
+    conn.commit()
+
+
+def test_hybrid_path_with_embeddings(temp_db, tmp_path):
+    """AC2: Pipeline uses hybrid retrieval when embeddings exist."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    # Insert at least one embedding so has_embeddings is True
+    import numpy as np
+
+    fake_embedding = np.zeros(384, dtype=np.float32).tobytes()
+    _insert_atom_embedding(temp_db, atom_ids[0], fake_embedding)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    with (
+        patch("pipeline.generate.expand_candidates", return_value=scored_atoms) as mock_expand,
+        patch("pipeline.generate.constrained_rerank", return_value=scored_atoms[:RESUME_ATOM_COUNT]) as mock_rerank,
+        patch("pipeline.generate.rank_atoms") as mock_rank_atoms,
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()),
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()),
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    assert result["status"] == "success"
+    mock_expand.assert_called_once()
+    mock_rerank.assert_called_once()
+    mock_rank_atoms.assert_not_called()
+
+
+def test_keyword_fallback_no_embeddings(temp_db, tmp_path):
+    """AC3: Pipeline falls back to keyword-only when no embeddings exist."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    with (
+        patch("pipeline.generate.expand_candidates") as mock_expand,
+        patch("pipeline.generate.constrained_rerank") as mock_rerank,
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms) as mock_rank_atoms,
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()),
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()),
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    assert result["status"] == "success"
+    mock_rank_atoms.assert_called_once()
+    mock_expand.assert_not_called()
+    mock_rerank.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# Story 9.3: HITL Gate B display tests
+# ---------------------------------------------------------------------------
+
+
+def test_hitl_gate_b_sim_column():
+    """AC4: Gate B display includes sim=X.XX column for each atom."""
+    atoms = [
+        ScoredAtom(
+            atom_id="a1",
+            atom_type="achievement",
+            text_canonical="Built real-time data pipeline processing 1M events/day",
+            final_score=0.342,
+            semantic_similarity_score=0.78,
+        ),
+        ScoredAtom(
+            atom_id="a2",
+            atom_type="project",
+            text_canonical="Designed and deployed microservices architecture",
+            final_score=0.318,
+            semantic_similarity_score=0.65,
+        ),
+        ScoredAtom(
+            atom_id="a3",
+            atom_type="responsibility",
+            text_canonical="Owned end-to-end delivery of payment platform",
+            final_score=0.301,
+            semantic_similarity_score=0.00,
+        ),
+    ]
+    coverage = []
+    out = io.StringIO()
+
+    _display_gate_b(atoms, coverage, out, retrieval_method="hybrid", pool_size=47)
+
+    output = out.getvalue()
+    assert "sim=0.78" in output
+    assert "sim=0.65" in output
+    assert "sim=0.00" in output
+
+
+def test_hitl_gate_b_hybrid_header():
+    """AC5: Gate B header shows hybrid retrieval info with pool size."""
+    atoms = [
+        _make_scored_atom(f"atom-{i:03d}")
+        for i in range(1, RESUME_ATOM_COUNT + 1)
+    ]
+    coverage = []
+    out = io.StringIO()
+
+    _display_gate_b(
+        atoms,
+        coverage,
+        out,
+        retrieval_method="hybrid",
+        pool_size=47,
+    )
+
+    output = out.getvalue()
+    assert "hybrid" in output
+    assert "47 candidates" in output
+    assert f"{len(atoms)} selected from 47 candidates" in output
+
+
+def test_hitl_gate_b_keyword_header():
+    """Gate B header shows keyword-only format when method is keyword."""
+    atoms = [
+        _make_scored_atom(f"atom-{i:03d}")
+        for i in range(1, RESUME_ATOM_COUNT + 1)
+    ]
+    coverage = []
+    out = io.StringIO()
+
+    _display_gate_b(atoms, coverage, out, retrieval_method="keyword")
+
+    output = out.getvalue()
+    assert "hybrid" not in output
+    assert f"{len(atoms)} candidates" in output
+
+
+def test_scored_atom_semantic_field():
+    """AC6: ScoredAtom semantic_similarity_score field works correctly."""
+    # Default value
+    atom_default = ScoredAtom(
+        atom_id="a1",
+        atom_type="achievement",
+        text_canonical="Test atom",
+    )
+    assert atom_default.semantic_similarity_score == 0.0
+
+    # Explicit value
+    atom_explicit = ScoredAtom(
+        atom_id="a2",
+        atom_type="achievement",
+        text_canonical="Test atom",
+        semantic_similarity_score=0.85,
+    )
+    assert atom_explicit.semantic_similarity_score == 0.85

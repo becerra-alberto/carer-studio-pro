@@ -926,3 +926,104 @@ class TestGateCActions:
 
         assert result == "render"
         assert len(custom_out.getvalue()) > 0  # output went to custom stream
+
+
+# ---------------------------------------------------------------------------
+# Story 9.3: Gate B HITL actions unchanged after display update
+# ---------------------------------------------------------------------------
+
+
+class TestGateBActionsUnchanged:
+    """Verify Gate B confirm/abort behavior is identical to Phase 2 after display update."""
+
+    def test_gate_b_confirm_persists_selections(self, db_conn):
+        """AC7: Confirm at Gate B persists run_selections (same as Phase 2)."""
+        from pipeline.generate import RESUME_ATOM_COUNT, _gate_b
+        from pipeline.retriever import ScoredAtom
+
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        run_id = run["run_id"]
+
+        atoms = [
+            ScoredAtom(
+                atom_id=f"atom-{i:03d}",
+                atom_type="achievement",
+                text_canonical=f"Built system {i}",
+                final_score=0.75 - i * 0.01,
+                keyword_coverage_score=0.3,
+                keywords_covered=["python"],
+            )
+            for i in range(1, RESUME_ATOM_COUNT + 1)
+        ]
+        coverage = []
+
+        input_buf = io.StringIO("c\n")
+        output_buf = io.StringIO()
+
+        selected, aborted = _gate_b(
+            db_conn,
+            run_id,
+            atoms,
+            coverage,
+            skip_hitl=False,
+            input_fn=input_buf,
+            output_fn=output_buf,
+        )
+
+        assert not aborted
+        assert len(selected) == RESUME_ATOM_COUNT
+
+        # Verify run_selections persisted
+        sel_count = db_conn.execute(
+            "SELECT COUNT(*) FROM run_selections WHERE run_id=?", (run_id,)
+        ).fetchone()[0]
+        assert sel_count == RESUME_ATOM_COUNT
+
+    def test_gate_b_abort_marks_run_aborted(self, db_conn):
+        """AC7: Abort at Gate B marks run as aborted (same as Phase 2)."""
+        from pipeline.generate import _gate_b
+        from pipeline.retriever import ScoredAtom
+
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        run_id = run["run_id"]
+
+        atoms = [
+            ScoredAtom(
+                atom_id="atom-001",
+                atom_type="achievement",
+                text_canonical="Built system",
+                final_score=0.75,
+            )
+        ]
+        coverage = []
+
+        input_buf = io.StringIO("a\n")
+        output_buf = io.StringIO()
+
+        selected, aborted = _gate_b(
+            db_conn,
+            run_id,
+            atoms,
+            coverage,
+            skip_hitl=False,
+            input_fn=input_buf,
+            output_fn=output_buf,
+        )
+
+        assert aborted
+        assert selected == []
+
+        # Run record should be aborted
+        row = db_conn.execute(
+            "SELECT status, ended_at FROM runs WHERE run_id=?", (run_id,)
+        ).fetchone()
+        assert row[0] == "aborted"
+        assert row[1] is not None
+
+        # No run_selections
+        sel_count = db_conn.execute(
+            "SELECT COUNT(*) FROM run_selections WHERE run_id=?", (run_id,)
+        ).fetchone()[0]
+        assert sel_count == 0
