@@ -1,4 +1,20 @@
 
+# Claude Code (user-specific)
+.claude/
+
+# Local build cache
+.local/
+
+# MCP browser sessions
+.mcp/
+
+# Runtime logs
+ralph.log
+progress.txt
+
+# User career documents
+user_docs/
+
 # AI Dev Toolkit
 # AI Dev Toolkit additions
 .ralph/logs/
