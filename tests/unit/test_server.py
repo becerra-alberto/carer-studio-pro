@@ -13,9 +13,11 @@ Covers:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sqlite3
+import time
 import uuid
 from typing import Any, Optional
 from unittest.mock import patch
@@ -863,3 +865,379 @@ class TestResponseModelsValidate:
         resp = client.post(f"/runs/{run_id}/abort")
         assert resp.status_code == 200
         RunAbortResponse(**resp.json())
+
+
+# ── Helpers for background tasks and embeddings tests ─────────────────────
+
+def _insert_atom(
+    db_path: str,
+    atom_id: str,
+    text_canonical: str = "Led migration of payment service to microservices architecture.",
+    review_status: str = "accepted",
+) -> None:
+    """Insert an atom row into the atoms table."""
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        """INSERT INTO atoms
+               (atom_id, atom_type, text_canonical, review_status,
+                created_at, updated_at)
+           VALUES (?, 'achievement', ?, ?,
+                   '2026-02-22T10:00:00Z', '2026-02-22T10:00:00Z')""",
+        (atom_id, text_canonical, review_status),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_embedding(
+    db_path: str,
+    atom_id: str,
+    text_canonical_hash: str,
+    generated_at: str = "2026-02-22T10:00:00Z",
+) -> None:
+    """Insert an atom_embeddings row."""
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        """INSERT INTO atom_embeddings
+               (embedding_id, atom_id, embedding, text_canonical_hash, model_version, generated_at)
+           VALUES (?, ?, ?, ?, 'all-MiniLM-L6-v2', ?)""",
+        (str(uuid.uuid4()), atom_id, b'\x00' * 1536, text_canonical_hash, generated_at),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_background_task(
+    db_path: str,
+    task_id: str,
+    task_type: str = "build_embeddings",
+    status: str = "pending",
+    started_at: str = "2026-02-22T10:00:00Z",
+    completed_at: Optional[str] = None,
+    result_json: Optional[str] = None,
+    params_json: Optional[str] = None,
+) -> None:
+    """Insert a background_tasks row directly."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO background_tasks
+               (task_id, task_type, status, started_at, completed_at, result_json, params_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (task_id, task_type, status, started_at, completed_at, result_json, params_json),
+    )
+    conn.commit()
+    conn.close()
+
+
+# ── Unit: server/tasks.py helpers ─────────────────────────────────────────
+
+class TestCreateTask:
+    def test_create_task(self, tmp_db, client):
+        """Call create_task, assert row exists with status='pending' and valid UUID."""
+        from server.tasks import create_task as ct
+        conn = sqlite3.connect(tmp_db)
+        conn.execute("PRAGMA foreign_keys = ON")
+        task_id = ct(conn, "build_embeddings", {})
+        conn.close()
+
+        # Validate UUID format
+        uuid.UUID(task_id)
+
+        # Check DB row
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT task_id, task_type, status, started_at FROM background_tasks WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == task_id
+        assert row[1] == "build_embeddings"
+        assert row[2] == "pending"
+        assert row[3] is not None  # started_at set
+
+
+class TestUpdateTaskStatus:
+    def test_update_to_completed(self, tmp_db, client):
+        """Create a task, update to completed with result, assert DB reflects it."""
+        from server.tasks import create_task as ct, update_task_status as uts
+        conn = sqlite3.connect(tmp_db)
+        conn.execute("PRAGMA foreign_keys = ON")
+        task_id = ct(conn, "build_embeddings", {})
+        uts(conn, task_id, "completed", {"result": "ok"})
+        conn.close()
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT status, result_json, completed_at FROM background_tasks WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        conn.close()
+        assert row[0] == "completed"
+        assert json.loads(row[1]) == {"result": "ok"}
+        assert row[2] is not None  # completed_at set
+
+
+class TestGetTask:
+    def test_get_task_existing(self, tmp_db, client):
+        """Create a task, get_task returns matching dict."""
+        from server.tasks import create_task as ct, get_task as gt
+        conn = sqlite3.connect(tmp_db)
+        conn.execute("PRAGMA foreign_keys = ON")
+        task_id = ct(conn, "build_embeddings", {"rebuild_all": False})
+        result = gt(conn, task_id)
+        conn.close()
+
+        assert result is not None
+        assert result["task_id"] == task_id
+        assert result["task_type"] == "build_embeddings"
+        assert result["status"] == "pending"
+        assert result["params_json"] == {"rebuild_all": False}
+
+    def test_get_task_missing(self, tmp_db, client):
+        """get_task for nonexistent ID returns None."""
+        from server.tasks import get_task as gt
+        conn = sqlite3.connect(tmp_db)
+        conn.execute("PRAGMA foreign_keys = ON")
+        result = gt(conn, "nonexistent")
+        conn.close()
+        assert result is None
+
+
+# ── Integration: POST /embeddings/build ───────────────────────────────────
+
+class TestPostEmbeddingsBuild:
+    def test_build_endpoint_returns_task_id(self, client, tmp_db):
+        """POST /embeddings/build returns 202 with task_id and status='pending'."""
+        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+            resp = client.post("/embeddings/build")
+
+        assert resp.status_code == 202
+        body = resp.json()
+        assert "task_id" in body
+        uuid.UUID(body["task_id"])  # valid UUID
+        assert body["status"] == "pending"
+
+        # Verify DB row exists
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT task_type, status FROM background_tasks WHERE task_id = ?",
+            (body["task_id"],),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == "build_embeddings"
+
+    def test_build_endpoint_empty_body(self, client, tmp_db):
+        """POST /embeddings/build with empty JSON body works."""
+        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+            resp = client.post("/embeddings/build", json={})
+
+        assert resp.status_code == 202
+
+
+# ── Integration: GET /embeddings/status ───────────────────────────────────
+
+class TestGetEmbeddingsStatus:
+    def test_status_endpoint_counts(self, client, tmp_db):
+        """Seed DB with atoms and embeddings (current, stale, missing), assert correct counts."""
+        # Create 10 accepted atoms
+        texts = [f"Atom text {i} for testing status endpoint." for i in range(10)]
+        atom_ids = [str(uuid.uuid4()) for _ in range(10)]
+
+        for i, (aid, text) in enumerate(zip(atom_ids, texts)):
+            _insert_atom(tmp_db, aid, text_canonical=text)
+
+        # 7 with current embeddings (hash matches)
+        for i in range(7):
+            correct_hash = hashlib.sha256(texts[i].encode()).hexdigest()
+            _insert_embedding(tmp_db, atom_ids[i], correct_hash)
+
+        # 2 with stale embeddings (hash mismatch)
+        for i in range(7, 9):
+            _insert_embedding(tmp_db, atom_ids[i], "wrong_hash_value")
+
+        # 1 with no embedding (missing) — atom_ids[9] has no embedding row
+
+        resp = client.get("/embeddings/status")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total_atoms"] == 10
+        assert body["current"] == 7
+        assert body["stale"] == 2
+        assert body["missing"] == 1
+        assert body["last_build_at"] is None  # no completed builds yet
+
+    def test_status_endpoint_with_last_build(self, client, tmp_db):
+        """last_build_at populated when a completed build_embeddings task exists."""
+        _insert_background_task(
+            tmp_db,
+            task_id=str(uuid.uuid4()),
+            task_type="build_embeddings",
+            status="completed",
+            completed_at="2026-02-22T15:00:00Z",
+        )
+
+        resp = client.get("/embeddings/status")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["last_build_at"] == "2026-02-22T15:00:00Z"
+
+    def test_status_endpoint_empty_db(self, client, tmp_db):
+        """No atoms → all zeros."""
+        resp = client.get("/embeddings/status")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total_atoms"] == 0
+        assert body["current"] == 0
+        assert body["stale"] == 0
+        assert body["missing"] == 0
+
+
+# ── Integration: GET /tasks/{task_id} ─────────────────────────────────────
+
+class TestGetTaskEndpoint:
+    def test_task_polling(self, client, tmp_db):
+        """Seed a background_tasks row, GET /tasks/{task_id}, assert correct response."""
+        task_id = str(uuid.uuid4())
+        _insert_background_task(
+            tmp_db, task_id,
+            task_type="build_embeddings",
+            status="running",
+            started_at="2026-02-22T10:00:00Z",
+            params_json='{"rebuild_all": false}',
+        )
+
+        resp = client.get(f"/tasks/{task_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["task_id"] == task_id
+        assert body["task_type"] == "build_embeddings"
+        assert body["status"] == "running"
+        assert body["started_at"] == "2026-02-22T10:00:00Z"
+        assert body["completed_at"] is None
+        assert body["params_json"] == {"rebuild_all": False}
+
+    def test_task_polling_404(self, client):
+        """GET /tasks/nonexistent → 404."""
+        resp = client.get("/tasks/nonexistent")
+        assert resp.status_code == 404
+
+    def test_task_with_result(self, client, tmp_db):
+        """Completed task includes parsed result_json."""
+        task_id = str(uuid.uuid4())
+        result = {"total_atoms": 5, "new": 3, "refreshed": 1, "skipped": 1}
+        _insert_background_task(
+            tmp_db, task_id,
+            status="completed",
+            completed_at="2026-02-22T10:05:00Z",
+            result_json=json.dumps(result),
+        )
+
+        resp = client.get(f"/tasks/{task_id}")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "completed"
+        assert body["result_json"] == result
+        assert body["completed_at"] == "2026-02-22T10:05:00Z"
+
+
+# ── Integration: Background task completion ───────────────────────────────
+
+class TestBackgroundTaskCompletion:
+    def test_background_task_completion(self, client, tmp_db):
+        """Trigger POST /embeddings/build, wait for background task, assert DB row updated to completed."""
+        build_result = {"total_atoms": 3, "new": 2, "refreshed": 1, "skipped": 0}
+
+        with patch("server.main.build_embeddings", return_value=build_result):
+            resp = client.post("/embeddings/build")
+
+        assert resp.status_code == 202
+        task_id = resp.json()["task_id"]
+
+        # TestClient runs background tasks synchronously, so it should already be complete
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT status, result_json, completed_at FROM background_tasks WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        conn.close()
+
+        assert row[0] == "completed"
+        assert row[2] is not None  # completed_at set
+        result = json.loads(row[1])
+        assert result["total_atoms"] == 3
+        assert result["new"] == 2
+        assert result["refreshed"] == 1
+        assert result["skipped"] == 0
+
+    def test_background_task_failure(self, client, tmp_db):
+        """build_embeddings raises exception → task status='failed' with error in result_json."""
+        with patch("server.main.build_embeddings", side_effect=RuntimeError("Model load failed")):
+            resp = client.post("/embeddings/build")
+
+        assert resp.status_code == 202
+        task_id = resp.json()["task_id"]
+
+        # TestClient runs background tasks synchronously
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT status, result_json FROM background_tasks WHERE task_id = ?",
+            (task_id,),
+        ).fetchone()
+        conn.close()
+
+        assert row[0] == "failed"
+        result = json.loads(row[1])
+        assert "Model load failed" in result["error"]
+
+
+# ── AC1: Pre-flight — Background Tasks Table Exists ───────────────────────
+
+class TestBackgroundTasksTableExists:
+    def test_background_tasks_table_exists(self, client, tmp_db):
+        """After startup, background_tasks table exists with expected columns."""
+        conn = sqlite3.connect(tmp_db)
+        tables = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='background_tasks'"
+        ).fetchall()
+        assert len(tables) == 1
+
+        cols = conn.execute("PRAGMA table_info(background_tasks)").fetchall()
+        conn.close()
+        col_names = [c[1] for c in cols]
+        assert "task_id" in col_names
+        assert "task_type" in col_names
+        assert "status" in col_names
+        assert "started_at" in col_names
+        assert "completed_at" in col_names
+        assert "result_json" in col_names
+        assert "params_json" in col_names
+
+
+# ── AC8: All responses validated via Pydantic ─────────────────────────────
+
+class TestNewEndpointResponseModelsValidate:
+    def test_new_response_models_validate(self, client, tmp_db):
+        """Validate new endpoint responses against their Pydantic models."""
+        from server.models import BuildEmbeddingsResponse, EmbeddingsStatusResponse, TaskResponse
+
+        # POST /embeddings/build
+        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+            resp = client.post("/embeddings/build")
+        assert resp.status_code == 202
+        BuildEmbeddingsResponse(**resp.json())
+
+        task_id = resp.json()["task_id"]
+
+        # GET /embeddings/status
+        resp = client.get("/embeddings/status")
+        assert resp.status_code == 200
+        EmbeddingsStatusResponse(**resp.json())
+
+        # GET /tasks/{task_id}
+        resp = client.get(f"/tasks/{task_id}")
+        assert resp.status_code == 200
+        TaskResponse(**resp.json())
