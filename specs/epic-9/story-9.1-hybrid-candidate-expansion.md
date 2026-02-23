@@ -67,12 +67,15 @@ The existing `rank_atoms()` function does not query `role_id` or `strength_score
 
 The `expand_candidates()` function MUST populate these fields when constructing `ScoredAtom` instances for the semantic path. For the keyword path (which delegates to `rank_atoms()`), the function must enrich the returned `ScoredAtom` instances by querying `role_id` and `strength_score` from the `atoms` table and creating new `ScoredAtom` instances with these fields set.
 
-Additionally, the `ScoredAtom` dataclass in `pipeline/retriever.py` must be extended with a `strength_score` field:
+Additionally, the `ScoredAtom` dataclass in `pipeline/retriever.py` must be extended with two new fields:
 ```python
 strength_score: float | None = None  # NEW: from atoms.strength_score column
+semantic_similarity_score: float = 0.0  # NEW: cosine similarity (0.0-1.0), populated by expand_candidates() for semantic-path atoms
 ```
 
-And `rank_atoms()` must be updated to query `role_id` and `strength_score` from the atoms table and populate them on the returned `ScoredAtom` instances.
+The `semantic_similarity_score` field is added here (not in Story 9.3) because Story 9.2's `constrained_rerank()` uses it in the composite score formula, and 9.2 depends on 9.1. The field defaults to `0.0` so all existing code that constructs `ScoredAtom` without semantic data continues to work. Story 9.3 then uses this field for HITL Gate B display.
+
+And `rank_atoms()` must be updated to query `role_id` and `strength_score` from the atoms table and populate them on the returned `ScoredAtom` instances. The `semantic_similarity_score` remains at its default `0.0` for keyword-path atoms.
 
 ### Import Dependencies
 
@@ -128,5 +131,5 @@ This function is read-only. It queries `atoms`, `atom_embeddings`, and `applicat
 
 ## Files to Create/Modify
 - `pipeline/hybrid_retriever.py` --- Hybrid retrieval module with `expand_candidates()`, `cosine_similarity()`, semantic path, keyword path, and union logic (create)
-- `pipeline/retriever.py` --- Add `strength_score: float | None = None` field to `ScoredAtom` dataclass; update `rank_atoms()` to query `role_id` and `strength_score` from the `atoms` table and populate them on returned `ScoredAtom` instances (modify)
+- `pipeline/retriever.py` --- Add `strength_score: float | None = None` and `semantic_similarity_score: float = 0.0` fields to `ScoredAtom` dataclass; update `rank_atoms()` to query `role_id` and `strength_score` from the `atoms` table and populate them on returned `ScoredAtom` instances (modify)
 - `tests/unit/test_hybrid_retriever.py` --- Unit tests for candidate expansion: semantic, keyword, union, dedup, configurability (create)

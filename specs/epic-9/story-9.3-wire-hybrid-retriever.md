@@ -23,9 +23,9 @@ This story wires the hybrid retriever (Stories 9.1 and 9.2) into the existing ge
 
 1. **`pipeline/generate.py`** -- Replace the direct call to `rank_atoms(conn, analysis_dict)` at Stage 3 ("Retrieve and rank atoms", line 422) with a routing function that chooses between hybrid retrieval and keyword-only fallback.
 
-2. **`pipeline/hitl.py`** -- Update the Gate B display (`_display_gate_b()` function, used by `_gate_b()` in `generate.py`) to show a `Sim` column for semantic similarity and a retrieval method header.
+2. **`pipeline/generate.py`** -- Update the Gate B display (`_display_gate_b()` function at lines 188-211, and `_gate_b()` at lines 214-258) to show a `Sim` column for semantic similarity and a retrieval method header.
 
-3. **`pipeline/retriever.py`** -- Add a `semantic_similarity_score` field to the `ScoredAtom` dataclass.
+3. **`pipeline/retriever.py`** -- The `semantic_similarity_score` field already exists on `ScoredAtom` (added in Story 9.1). No modification needed here; this story only uses the field for Gate B display.
 
 ### Routing Logic in `pipeline/generate.py`
 
@@ -64,22 +64,13 @@ When no embeddings exist in `atom_embeddings` (the table is empty or doesn't exi
 - Existing Phase 2 installations that haven't run `build_embeddings` continue to work.
 - The `atom_embeddings` table may not exist if migrations 007+ haven't been applied yet; the code handles `sqlite3.OperationalError` gracefully by falling back to keyword-only.
 
-### ScoredAtom Extension in `pipeline/retriever.py`
+### ScoredAtom `semantic_similarity_score` Field (already added in Story 9.1)
 
-Add a new optional field to the `ScoredAtom` dataclass:
+The `ScoredAtom` dataclass already has a `semantic_similarity_score: float = 0.0` field, added in Story 9.1 (required because Story 9.2's `constrained_rerank()` uses it in the composite score formula). This field defaults to `0.0` so keyword-only atoms display `sim=0.00`. The hybrid retriever (`expand_candidates()`) populates this field for atoms that came through the semantic path. **No modification to `pipeline/retriever.py` is needed in this story.**
 
-```python
-@dataclass(frozen=True)
-class ScoredAtom:
-    # ... existing fields ...
-    semantic_similarity_score: float = 0.0  # NEW: cosine similarity (0.0-1.0)
-```
+### HITL Gate B Display Update in `pipeline/generate.py`
 
-This field defaults to `0.0` so all existing code that constructs `ScoredAtom` without semantic data continues to work without modification. The hybrid retriever populates this field for atoms that came through the semantic path.
-
-### HITL Gate B Display Update in `pipeline/hitl.py`
-
-The Gate B display is currently rendered by `_display_gate_b()` in `pipeline/generate.py` (lines 188-211). Update this function to:
+The Gate B display is rendered by `_display_gate_b()` in `pipeline/generate.py` (lines 188-211). Update this function to:
 
 1. **Header**: Show retrieval method and pool size:
    - Hybrid: `=== HITL Gate B: Atom Selection (12 selected from 47 candidates, hybrid) ===`
@@ -143,8 +134,8 @@ The `_gate_b()` function in `generate.py` (lines 214-258) passes through the new
 - **When** the Gate B display is rendered
 - **Then** the header reads `=== HITL Gate B: Atom Selection (12 selected from 47 candidates, hybrid) ===`
 
-### AC6: ScoredAtom Has semantic_similarity_score Field
-- **Given** the `ScoredAtom` dataclass in `pipeline/retriever.py`
+### AC6: ScoredAtom semantic_similarity_score Field Accessible (added in 9.1)
+- **Given** the `ScoredAtom` dataclass in `pipeline/retriever.py` (with `semantic_similarity_score` added in Story 9.1)
 - **When** a `ScoredAtom` is constructed without specifying `semantic_similarity_score`
 - **Then** the field exists with a default value of `0.0`
 
@@ -165,6 +156,6 @@ The `_gate_b()` function in `generate.py` (lines 214-258) passes through the new
 
 ## Files to Create/Modify
 - `pipeline/generate.py` --- Update Stage 3 retrieval routing, `_display_gate_b()`, and `_gate_b()` for hybrid retrieval, Sim column, and retrieval_method/pool_size params (modify)
-- `pipeline/retriever.py` --- Add `semantic_similarity_score: float = 0.0` field to `ScoredAtom` dataclass (modify)
 - `tests/unit/test_generate.py` --- Add tests for hybrid routing, keyword fallback, Gate B display updates (modify)
 - `tests/unit/test_hitl.py` --- Verify existing HITL actions unchanged after Gate B display update (modify)
+NOTE: `pipeline/retriever.py` is NOT modified in this story. The `semantic_similarity_score` field was already added in Story 9.1.
