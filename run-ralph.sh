@@ -13,6 +13,15 @@ cd "$SCRIPT_DIR"
 # Preflight checks
 command -v ralph >/dev/null 2>&1 || { echo "Error: ralph not found on PATH. Run install.sh first."; exit 1; }
 [[ -f .ralph/stories.txt ]] || { echo "Error: .ralph/stories.txt not found."; exit 1; }
+[[ -f .ralph/config.json ]] || { echo "Error: .ralph/config.json not found."; exit 1; }
+
+# Verify spec pattern resolves to at least one file
+first_story_id=$(grep -m1 '^[0-9]' .ralph/stories.txt | cut -d'|' -f1 | tr -d ' ')
+epic="${first_story_id%%.*}"
+if ! ls specs/epic-${epic}/story-${first_story_id}-*.md >/dev/null 2>&1; then
+    echo "Error: No spec found for story ${first_story_id} — check specs.pattern in .ralph/config.json"
+    exit 1
+fi
 
 # Count stories and batches
 total_stories=$(grep -c '^[0-9]' .ralph/stories.txt || true)
