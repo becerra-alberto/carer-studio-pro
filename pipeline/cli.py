@@ -811,6 +811,122 @@ def _format_regression_report(report: dict) -> str:
     return "\n".join(lines)
 
 
+def diff_regression_reports_cli(argv: list[str] | None = None) -> None:
+    """Compare two regression runs and display a structured diff."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="diff-regression-reports",
+        description="Compare two regression runs and display a structured diff "
+        "showing metric changes, selection changes, and prompt version differences.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--baseline",
+        required=True,
+        help="Baseline regression run ID.",
+    )
+    parser.add_argument(
+        "--current",
+        required=True,
+        help="Current regression run ID.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.regression import _format_diff_report, diff_regression_reports
+
+        try:
+            diff = diff_regression_reports(args.baseline, args.current, conn)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        print(_format_diff_report(diff))
+    finally:
+        conn.close()
+
+
+def pin_prompts_cli(argv: list[str] | None = None) -> None:
+    """Display prompt version pinning info for a historical run."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="pin-prompts",
+        description="Extract prompt version information from a historical run "
+        "and display reproduction commands.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--run_id",
+        required=True,
+        help="Run ID (from runs or regression_runs table).",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.regression import pin_prompts
+
+        try:
+            result = pin_prompts(args.run_id, conn)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        print(f"=== Prompt Versions: {result['run_id']} ===")
+        print()
+        for prompt_name, info in result["prompt_versions"].items():
+            match_str = "MATCH" if info["matches"] else "MISMATCH"
+            current = info["current_hash"][:8] if info["current_hash"] else "N/A"
+            print(f"  {prompt_name + ':':36s} {info['hash'][:8]} (current: {current}) [{match_str}]")
+
+        if result["warnings"]:
+            print()
+            print("Warnings:")
+            for warning in result["warnings"]:
+                print(f"  - {warning}")
+
+        print()
+        print(f"Reproduction command:")
+        print(f"  {result['reproduction_command']}")
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(

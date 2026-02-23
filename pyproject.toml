@@ -38,6 +38,8 @@ list-runs = "pipeline.cli:list_runs"
 show-run = "pipeline.cli:show_run"
 run-regressions = "pipeline.cli:run_regressions_cli"
 show-regression-report = "pipeline.cli:show_regression_report"
+diff-regression-reports = "pipeline.cli:diff_regression_reports_cli"
+pin-prompts = "pipeline.cli:pin_prompts_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]

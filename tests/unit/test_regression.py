@@ -7,6 +7,7 @@ skip_hitl enforcement, and DB result storage.
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import sqlite3
@@ -25,6 +26,8 @@ from pipeline.regression import (
     _load_fixture,
     _run_fixture,
     _worst_status,
+    diff_regression_reports,
+    pin_prompts,
     run_regressions,
 )
 
@@ -322,3 +325,447 @@ class TestResultsStored:
 
         finally:
             conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Helpers for diff / pin tests
+# ---------------------------------------------------------------------------
+
+
+def _insert_regression_run(
+    conn,
+    run_id: str,
+    prompt_versions: dict,
+    fixture_names: list[str],
+    overall_status: str = "pass",
+    mode: str = "mock",
+) -> None:
+    """Insert a regression_runs row for testing."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    conn.execute(
+        "INSERT INTO regression_runs "
+        "(regression_run_id, started_at, ended_at, prompt_versions, "
+        "fixture_names, overall_status, report_json, mode) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            now,
+            now,
+            json.dumps(prompt_versions),
+            json.dumps(fixture_names),
+            overall_status,
+            None,
+            mode,
+        ),
+    )
+    conn.commit()
+
+
+def _insert_fixture_result(
+    conn,
+    run_id: str,
+    fixture_name: str,
+    *,
+    lint_scores: dict | None = None,
+    selection_diffs: dict | None = None,
+    lint_threshold_results: dict | None = None,
+    analysis_status: str = "pass",
+    selection_status: str = "pass",
+    lint_status: str = "pass",
+    overall_status: str = "pass",
+) -> None:
+    """Insert a regression_fixture_results row for testing."""
+    conn.execute(
+        "INSERT INTO regression_fixture_results "
+        "(regression_run_id, fixture_name, analysis_status, selection_status, "
+        "lint_status, overall_status, analysis_diffs, selection_diffs, "
+        "lint_scores, lint_threshold_results) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            run_id,
+            fixture_name,
+            analysis_status,
+            selection_status,
+            lint_status,
+            overall_status,
+            json.dumps({}),
+            json.dumps(selection_diffs or {}),
+            json.dumps(lint_scores or {}),
+            json.dumps(lint_threshold_results or {}),
+        ),
+    )
+    conn.commit()
+
+
+@pytest.fixture()
+def diff_db(tmp_path):
+    """Create a temporary database with migrations applied for diff/pin tests."""
+    db_path = str(tmp_path / "diff_test.db")
+    run_migrations(db_path, MIGRATIONS_DIR)
+    conn = get_connection(db_path)
+    yield conn
+    conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Story 11.3 Tests — Diff
+# ---------------------------------------------------------------------------
+
+
+class TestDiffImproved:
+    """AC1: Diff identifies improved fixtures."""
+
+    def test_diff_improved(self, diff_db):
+        """keyword_coverage improved → direction is 'improved', delta positive."""
+        _insert_regression_run(
+            diff_db, "baseline-1", {"p.md": "h1"}, ["senior_data_engineer"]
+        )
+        _insert_fixture_result(
+            diff_db,
+            "baseline-1",
+            "senior_data_engineer",
+            lint_scores={"keyword_coverage": 0.78, "quantification_rate": 0.50,
+                         "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+                         "readability_grade": 12.0},
+            selection_diffs={"expected": ["a", "b"], "actual": ["a", "b"]},
+        )
+
+        _insert_regression_run(
+            diff_db, "current-1", {"p.md": "h1"}, ["senior_data_engineer"]
+        )
+        _insert_fixture_result(
+            diff_db,
+            "current-1",
+            "senior_data_engineer",
+            lint_scores={"keyword_coverage": 0.84, "quantification_rate": 0.50,
+                         "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+                         "readability_grade": 12.0},
+            selection_diffs={"expected": ["a", "b"], "actual": ["a", "b"]},
+        )
+
+        result = diff_regression_reports("baseline-1", "current-1", diff_db)
+        kw = result["fixtures"]["senior_data_engineer"]["metric_changes"]["keyword_coverage"]
+        assert kw["direction"] == "improved"
+        assert kw["delta"] == pytest.approx(0.06, abs=0.001)
+        assert kw["delta"] > 0
+
+
+class TestDiffRegressed:
+    """AC2: Diff identifies regressed fixtures with threshold breach."""
+
+    def test_diff_regressed(self, diff_db):
+        """keyword_coverage dropped below threshold → 'regressed' + breach flagged."""
+        _insert_regression_run(
+            diff_db, "baseline-2", {"p.md": "h1"}, ["engineering_manager"]
+        )
+        _insert_fixture_result(
+            diff_db,
+            "baseline-2",
+            "engineering_manager",
+            lint_scores={"keyword_coverage": 0.71, "quantification_rate": 0.55,
+                         "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+                         "readability_grade": 12.0},
+            lint_threshold_results={
+                "keyword_coverage": {"actual": 0.71, "threshold": 0.70, "pass": True},
+            },
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        _insert_regression_run(
+            diff_db, "current-2", {"p.md": "h1"}, ["engineering_manager"]
+        )
+        _insert_fixture_result(
+            diff_db,
+            "current-2",
+            "engineering_manager",
+            lint_scores={"keyword_coverage": 0.68, "quantification_rate": 0.55,
+                         "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+                         "readability_grade": 12.0},
+            lint_threshold_results={
+                "keyword_coverage": {"actual": 0.68, "threshold": 0.70, "pass": False},
+            },
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        result = diff_regression_reports("baseline-2", "current-2", diff_db)
+        kw = result["fixtures"]["engineering_manager"]["metric_changes"]["keyword_coverage"]
+        assert kw["direction"] == "regressed"
+        assert "threshold_breach" in kw
+        assert kw["threshold_breach"] == pytest.approx(0.70)
+        assert result["fixtures"]["engineering_manager"]["fixture_direction"] == "regressed"
+
+
+class TestDiffUnchanged:
+    """AC3: Diff identifies unchanged fixtures."""
+
+    def test_diff_unchanged(self, diff_db):
+        """Identical metrics → direction 'unchanged', delta 0."""
+        scores = {
+            "keyword_coverage": 0.80,
+            "quantification_rate": 0.55,
+            "estimated_resume_pages": 1.5,
+            "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 11.0,
+        }
+
+        _insert_regression_run(
+            diff_db, "baseline-3", {"p.md": "h1"}, ["staff_consultant"]
+        )
+        _insert_fixture_result(
+            diff_db, "baseline-3", "staff_consultant",
+            lint_scores=scores,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        _insert_regression_run(
+            diff_db, "current-3", {"p.md": "h1"}, ["staff_consultant"]
+        )
+        _insert_fixture_result(
+            diff_db, "current-3", "staff_consultant",
+            lint_scores=scores,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        result = diff_regression_reports("baseline-3", "current-3", diff_db)
+        for metric, mc in result["fixtures"]["staff_consultant"]["metric_changes"].items():
+            assert mc["direction"] == "unchanged"
+            assert mc["delta"] == pytest.approx(0.0, abs=0.001)
+        assert result["fixtures"]["staff_consultant"]["fixture_direction"] == "unchanged"
+
+
+class TestSelectionChanges:
+    """AC4: Selection changes reported correctly."""
+
+    def test_selection_changes(self, diff_db):
+        """Atom d added, atom c removed between runs."""
+        scores = {
+            "keyword_coverage": 0.80,
+            "quantification_rate": 0.55,
+            "estimated_resume_pages": 1.5,
+            "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 11.0,
+        }
+
+        _insert_regression_run(
+            diff_db, "baseline-4", {"p.md": "h1"}, ["fixture_x"]
+        )
+        _insert_fixture_result(
+            diff_db, "baseline-4", "fixture_x",
+            lint_scores=scores,
+            selection_diffs={"expected": ["a", "b", "c"], "actual": ["a", "b", "c"]},
+        )
+
+        _insert_regression_run(
+            diff_db, "current-4", {"p.md": "h1"}, ["fixture_x"]
+        )
+        _insert_fixture_result(
+            diff_db, "current-4", "fixture_x",
+            lint_scores=scores,
+            selection_diffs={"expected": ["a", "b", "c"], "actual": ["a", "b", "d"]},
+        )
+
+        result = diff_regression_reports("baseline-4", "current-4", diff_db)
+        sel = result["fixtures"]["fixture_x"]["selection_changes"]
+        assert "d" in sel["added"]
+        assert "c" in sel["removed"]
+
+
+class TestPromptVersionChanges:
+    """AC5: Changed prompt versions reported."""
+
+    def test_prompt_version_changes(self, diff_db):
+        """Different prompt hashes between runs appear in changed_prompts."""
+        _insert_regression_run(
+            diff_db,
+            "baseline-5",
+            {"composer_resume_v1.md": "hash_a", "cover_letter_composer_v1.md": "hash_x"},
+            ["fixture_y"],
+        )
+        _insert_fixture_result(
+            diff_db, "baseline-5", "fixture_y",
+            lint_scores={"keyword_coverage": 0.80},
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        _insert_regression_run(
+            diff_db,
+            "current-5",
+            {"composer_resume_v2.md": "hash_b", "cover_letter_composer_v1.md": "hash_x"},
+            ["fixture_y"],
+        )
+        _insert_fixture_result(
+            diff_db, "current-5", "fixture_y",
+            lint_scores={"keyword_coverage": 0.80},
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        result = diff_regression_reports("baseline-5", "current-5", diff_db)
+        changed = result["changed_prompts"]
+        # composer_resume_v1.md (baseline) and composer_resume_v2.md (current) differ
+        # cover_letter_composer_v1.md is the same hash
+        prompt_names = [c["prompt"] for c in changed]
+        assert "composer_resume_v1.md" in prompt_names or "composer_resume_v2.md" in prompt_names
+        # cover_letter_composer_v1.md should not be changed
+        assert "cover_letter_composer_v1.md" not in prompt_names
+
+
+class TestPinPrompts:
+    """AC6: pin_prompts returns correct filenames and hashes."""
+
+    def test_pin_prompts_regression_run(self, diff_db):
+        """Pin prompts from a regression run returns correct data."""
+        prompt_versions = {
+            "resume_composer_v1.md": "abc123",
+            "cover_letter_composer_v1.md": "def456",
+        }
+        _insert_regression_run(
+            diff_db, "reg-pin-1", prompt_versions, ["fixture_z"]
+        )
+
+        with patch("pipeline.regression.load_prompt") as mock_lp:
+            mock_lp.side_effect = lambda name: (
+                "template",
+                f"/prompts/{name}",
+                prompt_versions.get(name, "unknown"),
+            )
+            result = pin_prompts("reg-pin-1", diff_db)
+
+        assert result["run_id"] == "reg-pin-1"
+        assert "resume_composer_v1.md" in result["prompt_versions"]
+        assert "cover_letter_composer_v1.md" in result["prompt_versions"]
+
+        rv = result["prompt_versions"]["resume_composer_v1.md"]
+        assert rv["hash"] == "abc123"
+        assert rv["matches"] is True
+
+        cl = result["prompt_versions"]["cover_letter_composer_v1.md"]
+        assert cl["hash"] == "def456"
+        assert cl["matches"] is True
+
+        assert "run-regressions" in result["reproduction_command"]
+        assert len(result["warnings"]) == 0
+
+    def test_pin_prompts_modified_prompt(self, diff_db):
+        """Pin prompts flags modified prompts with warnings."""
+        prompt_versions = {
+            "resume_composer_v1.md": "old_hash",
+        }
+        _insert_regression_run(
+            diff_db, "reg-pin-2", prompt_versions, ["fixture_z"]
+        )
+
+        with patch("pipeline.regression.load_prompt") as mock_lp:
+            mock_lp.return_value = ("template", "/prompts/resume_composer_v1.md", "new_hash")
+            result = pin_prompts("reg-pin-2", diff_db)
+
+        rv = result["prompt_versions"]["resume_composer_v1.md"]
+        assert rv["hash"] == "old_hash"
+        assert rv["current_hash"] == "new_hash"
+        assert rv["matches"] is False
+        assert len(result["warnings"]) == 1
+        assert "modified" in result["warnings"][0]
+
+    def test_pin_prompts_from_runs_table(self, diff_db):
+        """Pin prompts from the runs table (generation run)."""
+        app_id = "app-test-123"
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        # Insert application record first (FK constraint)
+        diff_db.execute(
+            "INSERT INTO applications "
+            "(application_id, source, source_url, captured_at, company, job_title, status) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (app_id, "manual", "", now, "Test Co", "Test Role", "captured"),
+        )
+        diff_db.execute(
+            "INSERT INTO runs (run_id, application_id, status, started_at, prompt_versions) "
+            "VALUES (?, ?, ?, ?, ?)",
+            ("run-gen-1", app_id, "success", now, json.dumps({"resume_composer_v1.md": "abc"})),
+        )
+        diff_db.commit()
+
+        with patch("pipeline.regression.load_prompt") as mock_lp:
+            mock_lp.return_value = ("template", "/prompts/resume_composer_v1.md", "abc")
+            result = pin_prompts("run-gen-1", diff_db)
+
+        assert "generate-assets" in result["reproduction_command"]
+        assert app_id in result["reproduction_command"]
+        assert result["prompt_versions"]["resume_composer_v1.md"]["matches"] is True
+
+    def test_pin_prompts_not_found(self, diff_db):
+        """pin_prompts raises ValueError for unknown run ID."""
+        with pytest.raises(ValueError, match="Run not found"):
+            pin_prompts("nonexistent-run", diff_db)
+
+
+class TestNetSummary:
+    """AC7: Net summary correct."""
+
+    def test_net_summary(self, diff_db):
+        """1 improved, 1 regressed, 1 unchanged → correct net_summary."""
+        fixtures = ["fix_improved", "fix_regressed", "fix_unchanged"]
+
+        baseline_scores_improved = {
+            "keyword_coverage": 0.78, "quantification_rate": 0.50,
+            "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 12.0,
+        }
+        current_scores_improved = {
+            "keyword_coverage": 0.84, "quantification_rate": 0.50,
+            "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 12.0,
+        }
+
+        baseline_scores_regressed = {
+            "keyword_coverage": 0.71, "quantification_rate": 0.55,
+            "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 12.0,
+        }
+        current_scores_regressed = {
+            "keyword_coverage": 0.68, "quantification_rate": 0.55,
+            "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 12.0,
+        }
+
+        unchanged_scores = {
+            "keyword_coverage": 0.80, "quantification_rate": 0.55,
+            "estimated_resume_pages": 1.5, "estimated_cover_letter_pages": 0.8,
+            "readability_grade": 11.0,
+        }
+
+        _insert_regression_run(diff_db, "baseline-7", {"p.md": "h1"}, fixtures)
+        _insert_fixture_result(
+            diff_db, "baseline-7", "fix_improved",
+            lint_scores=baseline_scores_improved,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+        _insert_fixture_result(
+            diff_db, "baseline-7", "fix_regressed",
+            lint_scores=baseline_scores_regressed,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+        _insert_fixture_result(
+            diff_db, "baseline-7", "fix_unchanged",
+            lint_scores=unchanged_scores,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        _insert_regression_run(diff_db, "current-7", {"p.md": "h1"}, fixtures)
+        _insert_fixture_result(
+            diff_db, "current-7", "fix_improved",
+            lint_scores=current_scores_improved,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+        _insert_fixture_result(
+            diff_db, "current-7", "fix_regressed",
+            lint_scores=current_scores_regressed,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+        _insert_fixture_result(
+            diff_db, "current-7", "fix_unchanged",
+            lint_scores=unchanged_scores,
+            selection_diffs={"expected": ["a"], "actual": ["a"]},
+        )
+
+        result = diff_regression_reports("baseline-7", "current-7", diff_db)
+        assert result["net_summary"] == {"improved": 1, "regressed": 1, "unchanged": 1}

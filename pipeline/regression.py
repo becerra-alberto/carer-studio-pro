@@ -13,6 +13,7 @@ import datetime
 import json
 import logging
 import os
+import sqlite3
 import tempfile
 import uuid
 from pathlib import Path
@@ -732,4 +733,330 @@ def run_regressions(
         "fixture_results": fixture_results,
         "report": report,
         "mode": mode,
+    }
+
+
+# Metric direction: True means higher is better, False means lower is better
+_METRIC_HIGHER_IS_BETTER = {
+    "keyword_coverage": True,
+    "quantification_rate": True,
+    "estimated_resume_pages": False,
+    "estimated_cover_letter_pages": False,
+    "readability_grade": False,
+}
+
+_DIFF_METRICS = list(_METRIC_HIGHER_IS_BETTER.keys())
+
+
+def diff_regression_reports(
+    baseline_id: str,
+    current_id: str,
+    conn: sqlite3.Connection,
+) -> dict[str, Any]:
+    """Compare two regression runs and produce a structured diff.
+
+    Args:
+        baseline_id: Regression run ID to use as the baseline.
+        current_id: Regression run ID to compare against the baseline.
+        conn: SQLite connection to the database containing regression results.
+
+    Returns:
+        Structured dict with changed prompts, per-fixture metric/selection
+        diffs, and a net summary of improved/regressed/unchanged fixtures.
+
+    Raises:
+        ValueError: If either run ID is not found in the database.
+    """
+    # 1. Load both runs
+    baseline_row = conn.execute(
+        "SELECT prompt_versions, fixture_names FROM regression_runs "
+        "WHERE regression_run_id = ?",
+        (baseline_id,),
+    ).fetchone()
+    if baseline_row is None:
+        raise ValueError(f"Baseline regression run not found: {baseline_id}")
+
+    current_row = conn.execute(
+        "SELECT prompt_versions, fixture_names FROM regression_runs "
+        "WHERE regression_run_id = ?",
+        (current_id,),
+    ).fetchone()
+    if current_row is None:
+        raise ValueError(f"Current regression run not found: {current_id}")
+
+    baseline_prompts = json.loads(baseline_row[0])
+    current_prompts = json.loads(current_row[0])
+    baseline_fixtures = json.loads(baseline_row[1])
+    current_fixtures = json.loads(current_row[1])
+
+    # 2. Compare prompt versions
+    changed_prompts: list[dict[str, Any]] = []
+    all_prompt_names = sorted(set(baseline_prompts.keys()) | set(current_prompts.keys()))
+    for name in all_prompt_names:
+        baseline_hash = baseline_prompts.get(name)
+        current_hash = current_prompts.get(name)
+        if baseline_hash != current_hash:
+            changed_prompts.append({
+                "prompt": name,
+                "baseline_version": baseline_hash,
+                "current_version": current_hash,
+            })
+
+    # 3. Per-fixture comparison
+    common_fixtures = sorted(set(baseline_fixtures) & set(current_fixtures))
+    fixtures_diff: dict[str, Any] = {}
+
+    for fixture_name in common_fixtures:
+        baseline_fr = conn.execute(
+            "SELECT selection_diffs, lint_scores, lint_threshold_results "
+            "FROM regression_fixture_results "
+            "WHERE regression_run_id = ? AND fixture_name = ?",
+            (baseline_id, fixture_name),
+        ).fetchone()
+
+        current_fr = conn.execute(
+            "SELECT selection_diffs, lint_scores, lint_threshold_results "
+            "FROM regression_fixture_results "
+            "WHERE regression_run_id = ? AND fixture_name = ?",
+            (current_id, fixture_name),
+        ).fetchone()
+
+        if baseline_fr is None or current_fr is None:
+            continue
+
+        baseline_selection = json.loads(baseline_fr[0]) if baseline_fr[0] else {}
+        current_selection = json.loads(current_fr[0]) if current_fr[0] else {}
+        baseline_scores = json.loads(baseline_fr[1]) if baseline_fr[1] else {}
+        current_scores = json.loads(current_fr[1]) if current_fr[1] else {}
+        current_thresholds = json.loads(current_fr[2]) if current_fr[2] else {}
+
+        # Selection changes: compare actual atom lists
+        baseline_atoms = baseline_selection.get("actual", [])
+        current_atoms = current_selection.get("actual", [])
+        baseline_set = set(baseline_atoms)
+        current_set = set(current_atoms)
+
+        added = sorted(current_set - baseline_set)
+        removed = sorted(baseline_set - current_set)
+
+        rank_changes: list[dict[str, Any]] = []
+        for atom_id in sorted(baseline_set & current_set):
+            baseline_rank = baseline_atoms.index(atom_id)
+            current_rank = current_atoms.index(atom_id)
+            if baseline_rank != current_rank:
+                rank_changes.append({
+                    "atom_id": atom_id,
+                    "baseline_rank": baseline_rank,
+                    "current_rank": current_rank,
+                })
+
+        selection_changes = {
+            "added": added,
+            "removed": removed,
+            "rank_changes": rank_changes,
+        }
+
+        # Metric changes
+        metric_changes: dict[str, Any] = {}
+        for metric in _DIFF_METRICS:
+            baseline_val = baseline_scores.get(metric)
+            current_val = current_scores.get(metric)
+            if baseline_val is None or current_val is None:
+                continue
+
+            delta = current_val - baseline_val
+
+            if abs(delta) < 0.001:
+                direction = "unchanged"
+            elif _METRIC_HIGHER_IS_BETTER[metric]:
+                direction = "improved" if delta > 0 else "regressed"
+            else:
+                direction = "improved" if delta < 0 else "regressed"
+
+            entry: dict[str, Any] = {
+                "baseline": baseline_val,
+                "current": current_val,
+                "delta": round(delta, 6),
+                "direction": direction,
+            }
+
+            # Threshold breach check from current run
+            if metric in current_thresholds:
+                thresh_info = current_thresholds[metric]
+                if isinstance(thresh_info, dict) and not thresh_info.get("pass", True):
+                    entry["threshold_breach"] = thresh_info.get("threshold")
+
+            metric_changes[metric] = entry
+
+        # Fixture direction
+        directions = [mc["direction"] for mc in metric_changes.values()]
+        if any(d == "regressed" for d in directions):
+            fixture_direction = "regressed"
+        elif all(d == "unchanged" for d in directions):
+            fixture_direction = "unchanged"
+        else:
+            fixture_direction = "improved"
+
+        fixtures_diff[fixture_name] = {
+            "selection_changes": selection_changes,
+            "metric_changes": metric_changes,
+            "fixture_direction": fixture_direction,
+        }
+
+    # 4. Net summary
+    fixture_directions = [f["fixture_direction"] for f in fixtures_diff.values()]
+    net_summary = {
+        "improved": sum(1 for d in fixture_directions if d == "improved"),
+        "regressed": sum(1 for d in fixture_directions if d == "regressed"),
+        "unchanged": sum(1 for d in fixture_directions if d == "unchanged"),
+    }
+
+    return {
+        "baseline_id": baseline_id,
+        "current_id": current_id,
+        "changed_prompts": changed_prompts,
+        "fixtures": fixtures_diff,
+        "net_summary": net_summary,
+    }
+
+
+def _format_diff_report(diff: dict[str, Any]) -> str:
+    """Format a diff result dict into terminal output per FR-14."""
+    lines: list[str] = []
+    lines.append(f"=== Diff: {diff['baseline_id']} -> {diff['current_id']} ===")
+    lines.append("")
+
+    if diff["changed_prompts"]:
+        parts = []
+        for cp in diff["changed_prompts"]:
+            name = cp["prompt"].replace(".md", "")
+            b_hash = cp["baseline_version"][:8] if cp["baseline_version"] else "N/A"
+            c_hash = cp["current_version"][:8] if cp["current_version"] else "N/A"
+            parts.append(f"{name} {b_hash} -> {c_hash}")
+        lines.append(f"Changed prompts: {', '.join(parts)}")
+    else:
+        lines.append("Changed prompts: none")
+    lines.append("")
+
+    for fixture_name, fixture_data in diff["fixtures"].items():
+        lines.append(f"FIXTURE: {fixture_name}")
+
+        sel = fixture_data["selection_changes"]
+        if sel["added"] or sel["removed"]:
+            parts = []
+            for atom_id in sel["added"]:
+                parts.append(f"atom {atom_id[:6]} added")
+            for atom_id in sel["removed"]:
+                parts.append(f"atom {atom_id[:6]} removed")
+            lines.append(f"  Selection:        {', '.join(parts)}")
+        else:
+            lines.append("  Selection:        no change")
+
+        for metric, mc in fixture_data["metric_changes"].items():
+            delta_sign = "+" if mc["delta"] >= 0 else ""
+            threshold_note = ""
+            if "threshold_breach" in mc:
+                threshold_note = f" (threshold {mc['threshold_breach']:.2f})"
+            lines.append(
+                f"  {metric + ':':22s} {mc['baseline']:.2f} -> {mc['current']:.2f}  "
+                f"({delta_sign}{mc['delta']:.2f}) {mc['direction']}{threshold_note}"
+            )
+
+        lines.append("")
+
+    ns = diff["net_summary"]
+    lines.append(
+        f"Net: {ns['improved']} fixture improved, "
+        f"{ns['regressed']} regressed, {ns['unchanged']} unchanged"
+    )
+
+    return "\n".join(lines)
+
+
+def pin_prompts(
+    run_id: str,
+    conn: sqlite3.Connection,
+) -> dict[str, Any]:
+    """Extract prompt version info from a historical run for reproducibility.
+
+    Args:
+        run_id: Run ID (from runs or regression_runs table).
+        conn: SQLite connection to the database.
+
+    Returns:
+        Dict with prompt filenames, stored/current hashes, match status,
+        reproduction command, and warnings for modified prompts.
+
+    Raises:
+        ValueError: If the run ID is not found in either table.
+    """
+    # 1. Try runs table first
+    row = conn.execute(
+        "SELECT run_id, prompt_versions, application_id FROM runs WHERE run_id = ?",
+        (run_id,),
+    ).fetchone()
+
+    source_table = "runs"
+    application_id = None
+
+    if row is not None:
+        prompt_versions_raw = row[1]
+        application_id = row[2]
+    else:
+        # Try regression_runs
+        row = conn.execute(
+            "SELECT regression_run_id, prompt_versions FROM regression_runs "
+            "WHERE regression_run_id = ?",
+            (run_id,),
+        ).fetchone()
+
+        if row is None:
+            raise ValueError(f"Run not found: {run_id}")
+
+        source_table = "regression_runs"
+        prompt_versions_raw = row[1]
+
+    # 2. Parse prompt_versions
+    prompt_versions = json.loads(prompt_versions_raw) if prompt_versions_raw else {}
+
+    # 3. Resolve each prompt and compare hashes
+    result_versions: dict[str, Any] = {}
+    warnings: list[str] = []
+
+    for prompt_name, stored_hash in prompt_versions.items():
+        try:
+            _, _, current_hash = load_prompt(prompt_name)
+            matches = stored_hash == current_hash
+            result_versions[prompt_name] = {
+                "hash": stored_hash,
+                "current_hash": current_hash,
+                "matches": matches,
+            }
+            if not matches:
+                warnings.append(f"{prompt_name} has been modified since this run")
+        except FileNotFoundError:
+            result_versions[prompt_name] = {
+                "hash": stored_hash,
+                "current_hash": None,
+                "matches": False,
+            }
+            warnings.append(f"{prompt_name} not found in prompts directory")
+
+    # 4. Build reproduction command
+    db_path_row = conn.execute("PRAGMA database_list").fetchone()
+    db_path = db_path_row[2] if db_path_row else "<db_path>"
+
+    if source_table == "runs" and application_id:
+        reproduction_command = (
+            f"generate-assets --application_id {application_id} "
+            f"--skip-hitl --db {db_path}"
+        )
+    else:
+        reproduction_command = f"run-regressions --db {db_path}"
+
+    return {
+        "run_id": run_id,
+        "prompt_versions": result_versions,
+        "reproduction_command": reproduction_command,
+        "warnings": warnings,
     }
