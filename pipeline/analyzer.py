@@ -31,6 +31,7 @@ def analyze_jd(
     *,
     claude_cli: str | None = None,
     skip_hitl: bool = False,
+    no_cache: bool = False,
 ) -> dict[str, Any]:
     """Analyze a captured job description and store a draft analysis record.
 
@@ -93,6 +94,8 @@ def analyze_jd(
         },
         claude_cli=claude_cli,
         json_schema=ApplicationAnalysis.model_json_schema(),
+        conn=conn,
+        no_cache=no_cache,
     )
 
     # --- Step 4: Inject application_id and validate ---
