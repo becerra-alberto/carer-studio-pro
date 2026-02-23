@@ -239,6 +239,12 @@ def generate_assets(argv: list[str] | None = None) -> None:
         help="Non-interactive mode. Auto-confirms all HITL gates.",
     )
     parser.add_argument(
+        "--skip-checklist",
+        action="store_true",
+        default=False,
+        help="Skip the pre-application checklist.",
+    )
+    parser.add_argument(
         "--db",
         default=None,
         help="Path to SQLite database (default: ./data/pipeline.db)",
@@ -263,6 +269,7 @@ def generate_assets(argv: list[str] | None = None) -> None:
                 conn,
                 args.application_id,
                 skip_hitl=args.skip_hitl,
+                skip_checklist=args.skip_checklist,
                 claude_cli=None,
             )
         except ValueError as e:
