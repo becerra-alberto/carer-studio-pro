@@ -1,0 +1,735 @@
+"""Regression runner for golden fixture testing (Module H).
+
+Orchestrates per-fixture regression testing against golden expectations.
+In mock mode (default), zero LLM calls are made — all composition outputs
+come from pre-defined fixture files.
+
+Entry point: run_regressions()
+"""
+
+from __future__ import annotations
+
+import datetime
+import json
+import logging
+import os
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any
+
+from pipeline.config import Settings
+from pipeline.db.migrator import get_connection, run_migrations
+from pipeline.linter import lint_outputs
+from pipeline.llm import load_prompt
+from pipeline.models.analysis import ApplicationAnalysis
+from pipeline.retriever import ScoredAtom, coverage_checklist, rank_atoms
+
+logger = logging.getLogger(__name__)
+
+GOLDEN_DIR = Path(__file__).resolve().parent.parent / "tests" / "golden"
+RESUME_ATOM_COUNT = 12
+
+# Required files for a valid golden fixture
+_REQUIRED_FILES = (
+    "jd.txt",
+    "atoms.json",
+    "expected_analysis.json",
+    "expected_selection.json",
+    "thresholds.json",
+    "metadata.json",
+)
+
+# Status ordering for rollup: pass < warn < fail
+_STATUS_ORDER = {"pass": 0, "warn": 1, "fail": 2}
+
+
+def _worst_status(*statuses: str) -> str:
+    """Return the worst status from a set of statuses."""
+    return max(statuses, key=lambda s: _STATUS_ORDER.get(s, 0))
+
+
+def _discover_fixtures(fixture_names: list[str] | None = None) -> list[Path]:
+    """Discover golden fixture directories.
+
+    If fixture_names is provided, only those named fixtures are returned.
+    Otherwise, all valid fixture directories are auto-discovered.
+    """
+    if not GOLDEN_DIR.is_dir():
+        return []
+
+    candidates = []
+    for entry in sorted(GOLDEN_DIR.iterdir()):
+        if not entry.is_dir():
+            continue
+        # Check all required files exist
+        if all((entry / f).is_file() for f in _REQUIRED_FILES):
+            candidates.append(entry)
+
+    if fixture_names is not None:
+        name_set = set(fixture_names)
+        candidates = [d for d in candidates if d.name in name_set]
+
+    return candidates
+
+
+def _load_fixture(fixture_dir: Path) -> dict[str, Any]:
+    """Load all fixture files from a golden fixture directory."""
+    jd_text = (fixture_dir / "jd.txt").read_text(encoding="utf-8")
+    atoms = json.loads((fixture_dir / "atoms.json").read_text(encoding="utf-8"))
+    expected_analysis = json.loads(
+        (fixture_dir / "expected_analysis.json").read_text(encoding="utf-8")
+    )
+    expected_selection = json.loads(
+        (fixture_dir / "expected_selection.json").read_text(encoding="utf-8")
+    )
+    thresholds = json.loads(
+        (fixture_dir / "thresholds.json").read_text(encoding="utf-8")
+    )
+    metadata = json.loads(
+        (fixture_dir / "metadata.json").read_text(encoding="utf-8")
+    )
+
+    result: dict[str, Any] = {
+        "jd_text": jd_text,
+        "atoms": atoms,
+        "expected_analysis": expected_analysis,
+        "expected_selection": expected_selection,
+        "thresholds": thresholds,
+        "metadata": metadata,
+    }
+
+    # Mock composition responses (optional in discovery, required for mock mode)
+    mock_resume_path = fixture_dir / "mock_resume_response.json"
+    if mock_resume_path.is_file():
+        result["mock_resume"] = json.loads(
+            mock_resume_path.read_text(encoding="utf-8")
+        )
+
+    mock_cl_path = fixture_dir / "mock_cover_letter_response.json"
+    if mock_cl_path.is_file():
+        result["mock_cover_letter"] = json.loads(
+            mock_cl_path.read_text(encoding="utf-8")
+        )
+
+    return result
+
+
+def _seed_temp_db(
+    db_path: str,
+    fixture: dict[str, Any],
+    application_id: str,
+) -> None:
+    """Seed a temporary database with fixture data."""
+    conn = get_connection(db_path)
+    try:
+        metadata = fixture["metadata"]
+        jd_text = fixture["jd_text"]
+        atoms = fixture["atoms"]
+        expected_analysis = fixture["expected_analysis"]
+
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+        # Insert application record
+        conn.execute(
+            """INSERT INTO applications
+               (application_id, source, source_url, captured_at,
+                company, job_title, description, status)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                application_id,
+                "manual",
+                "",
+                now,
+                metadata.get("company", "Test Company"),
+                metadata.get("role_title", "Test Role"),
+                jd_text,
+                "captured",
+            ),
+        )
+
+        # Collect unique role_ids from atoms and insert roles
+        role_ids_seen: set[str] = set()
+        for atom in atoms:
+            role_id = atom.get("role_id")
+            if role_id and role_id not in role_ids_seen:
+                role_ids_seen.add(role_id)
+                conn.execute(
+                    """INSERT OR IGNORE INTO roles
+                       (role_id, company, title)
+                       VALUES (?, ?, ?)""",
+                    (role_id, metadata.get("company", "Test Company"), "Test Role"),
+                )
+
+        # Insert atoms
+        for atom in atoms:
+            domain_tags = json.dumps(atom.get("domain_tags", []))
+            tool_tags = json.dumps(atom.get("tool_tags", []))
+            conn.execute(
+                """INSERT INTO atoms
+                   (atom_id, role_id, atom_type, text_canonical,
+                    domain_tags, tool_tags, strength_score,
+                    review_status, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    atom["atom_id"],
+                    atom.get("role_id"),
+                    atom["atom_type"],
+                    atom["text_canonical"],
+                    domain_tags,
+                    tool_tags,
+                    atom.get("strength_score"),
+                    "accepted",
+                    now,
+                    now,
+                ),
+            )
+
+        # Insert application_analysis
+        analysis = expected_analysis.copy()
+        analysis["application_id"] = application_id
+        conn.execute(
+            """INSERT INTO application_analysis
+               (application_id, role_archetype, seniority_level, status,
+                rubric, must_haves, nice_to_haves, keywords,
+                company_context, role_summary, analysis_version,
+                created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                application_id,
+                analysis.get("role_archetype", "other"),
+                analysis.get("seniority_level", "mid"),
+                "confirmed",
+                json.dumps(analysis.get("rubric", {})),
+                json.dumps(analysis.get("must_haves", [])),
+                json.dumps(analysis.get("nice_to_haves", [])),
+                json.dumps(analysis.get("keywords", [])),
+                analysis.get("company_context", ""),
+                analysis.get("role_summary", ""),
+                "regression-fixture",
+                now,
+                now,
+            ),
+        )
+
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _compare_analysis(
+    expected: dict[str, Any],
+    actual: dict[str, Any],
+    application_id: str,
+) -> tuple[str, dict[str, Any]]:
+    """Compare expected vs actual analysis, return (status, diffs).
+
+    In mock mode, actual == expected, so diffs should be zero.
+    """
+    diffs: dict[str, Any] = {}
+
+    # Compare key fields
+    fields_to_compare = [
+        "role_archetype",
+        "seniority_level",
+        "rubric",
+        "must_haves",
+        "nice_to_haves",
+        "keywords",
+        "company_context",
+        "role_summary",
+    ]
+    for field in fields_to_compare:
+        expected_val = expected.get(field)
+        actual_val = actual.get(field)
+        if expected_val != actual_val:
+            diffs[field] = {"expected": expected_val, "actual": actual_val}
+
+    status = "pass" if not diffs else "fail"
+    return status, diffs
+
+
+def _compare_selection(
+    expected_atom_ids: list[str],
+    actual_atom_ids: list[str],
+) -> tuple[str, dict[str, Any]]:
+    """Compare expected vs actual atom selection, return (status, diffs).
+
+    - Exact match: pass
+    - Same atom_ids, different order: warn
+    - Atoms added or removed: fail
+    """
+    diffs: dict[str, Any] = {
+        "expected": expected_atom_ids,
+        "actual": actual_atom_ids,
+    }
+
+    if expected_atom_ids == actual_atom_ids:
+        return "pass", diffs
+
+    expected_set = set(expected_atom_ids)
+    actual_set = set(actual_atom_ids)
+
+    if expected_set == actual_set:
+        # Same atoms, different order
+        diffs["reordered"] = True
+        return "warn", diffs
+
+    # Different atoms
+    added = sorted(actual_set - expected_set)
+    removed = sorted(expected_set - actual_set)
+    diffs["added"] = added
+    diffs["removed"] = removed
+    return "fail", diffs
+
+
+def _check_lint_thresholds(
+    lint_result: Any,
+    thresholds: dict[str, Any],
+    selected_atoms: list[ScoredAtom],
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    """Check lint scores against fixture thresholds.
+
+    Returns (status, scores_dict, threshold_results).
+    """
+    scores = lint_result.scores
+    scores_dict = {
+        "keyword_coverage": scores.keyword_coverage,
+        "quantification_rate": scores.quantification_rate,
+        "repetition_count": scores.repetition_count,
+        "estimated_resume_pages": scores.estimated_resume_pages,
+        "estimated_cover_letter_pages": scores.estimated_cover_letter_pages,
+        "readability_grade": scores.readability_grade,
+    }
+
+    threshold_results: dict[str, Any] = {}
+    all_pass = True
+
+    # keyword_coverage >= min_keyword_coverage
+    min_kw = thresholds.get("min_keyword_coverage", 0.0)
+    kw_pass = scores.keyword_coverage >= min_kw
+    threshold_results["keyword_coverage"] = {
+        "actual": scores.keyword_coverage,
+        "threshold": min_kw,
+        "pass": kw_pass,
+    }
+    if not kw_pass:
+        all_pass = False
+
+    # quantification_rate >= min_quantification_rate
+    min_quant = thresholds.get("min_quantification_rate", 0.0)
+    quant_pass = scores.quantification_rate >= min_quant
+    threshold_results["quantification_rate"] = {
+        "actual": scores.quantification_rate,
+        "threshold": min_quant,
+        "pass": quant_pass,
+    }
+    if not quant_pass:
+        all_pass = False
+
+    # estimated_resume_pages <= max_estimated_pages_resume
+    max_pages = thresholds.get("max_estimated_pages_resume", 2.0)
+    pages_pass = scores.estimated_resume_pages <= max_pages
+    threshold_results["estimated_resume_pages"] = {
+        "actual": scores.estimated_resume_pages,
+        "threshold": max_pages,
+        "pass": pages_pass,
+    }
+    if not pages_pass:
+        all_pass = False
+
+    # must-haves covered count
+    required_mh_count = thresholds.get("required_must_haves_covered", 0)
+    if required_mh_count > 0:
+        # We need the analysis to get must_haves, but we check via coverage_checklist
+        # at the caller level. For now, mark as pass (checked in run_fixture).
+        threshold_results["must_haves_covered"] = {
+            "note": "checked_at_fixture_level",
+            "pass": True,
+        }
+
+    # required atom types present in selection
+    required_types = thresholds.get("required_atom_types_present", [])
+    if required_types:
+        actual_types = {a.atom_type for a in selected_atoms}
+        missing_types = [t for t in required_types if t not in actual_types]
+        types_pass = len(missing_types) == 0
+        threshold_results["required_atom_types_present"] = {
+            "required": required_types,
+            "actual": sorted(actual_types),
+            "missing": missing_types,
+            "pass": types_pass,
+        }
+        if not types_pass:
+            all_pass = False
+
+    status = "pass" if all_pass else "fail"
+    return status, scores_dict, threshold_results
+
+
+def _get_prompt_versions() -> dict[str, str]:
+    """Collect current prompt versions (SHA-256 hashes)."""
+    versions: dict[str, str] = {}
+    prompt_names = [
+        "jd_analyzer_v1.md",
+        "resume_composer_v1.md",
+        "cover_letter_composer_v1.md",
+    ]
+    for name in prompt_names:
+        try:
+            _, _, file_hash = load_prompt(name)
+            versions[name] = file_hash
+        except FileNotFoundError:
+            versions[name] = "not_found"
+    return versions
+
+
+def _run_fixture(
+    fixture_dir: Path,
+    *,
+    live: bool = False,
+) -> dict[str, Any]:
+    """Run regression testing for a single fixture.
+
+    Returns a dict with fixture results including analysis_status,
+    selection_status, lint_status, overall_status, and diff details.
+    """
+    fixture_name = fixture_dir.name
+    fixture = _load_fixture(fixture_dir)
+    application_id = f"regression-{fixture_name}-{uuid.uuid4().hex[:8]}"
+
+    # Create isolated temp DB
+    tmp_db = tempfile.NamedTemporaryFile(
+        suffix=".db", prefix=f"regression_{fixture_name}_", delete=False
+    )
+    tmp_db_path = tmp_db.name
+    tmp_db.close()
+
+    try:
+        # Apply migrations
+        run_migrations(db_path=tmp_db_path)
+
+        # Seed temp DB
+        _seed_temp_db(tmp_db_path, fixture, application_id)
+
+        conn = get_connection(tmp_db_path)
+        try:
+            # Step 4: Analysis comparison (mock mode uses expected as actual)
+            expected_analysis = fixture["expected_analysis"]
+            analysis_dict = expected_analysis.copy()
+            analysis_dict["application_id"] = application_id
+
+            analysis_status, analysis_diffs = _compare_analysis(
+                expected_analysis, analysis_dict, application_id
+            )
+
+            # Step 5: Retrieval + reranking
+            # Check if atom_embeddings table has any rows
+            embedding_count = conn.execute(
+                "SELECT COUNT(*) FROM atom_embeddings"
+            ).fetchone()[0]
+
+            if embedding_count > 0:
+                # Hybrid path
+                from pipeline.hybrid_retriever import expand_candidates
+
+                try:
+                    from pipeline.hybrid_retriever import constrained_rerank
+
+                    expanded = expand_candidates(conn, analysis_dict)
+                    ranked = constrained_rerank(
+                        expanded, analysis_dict, n_select=RESUME_ATOM_COUNT
+                    )
+                except ImportError:
+                    # constrained_rerank not yet implemented
+                    expanded = expand_candidates(conn, analysis_dict)
+                    ranked = sorted(
+                        expanded, key=lambda a: a.final_score, reverse=True
+                    )[:RESUME_ATOM_COUNT]
+            else:
+                # Keyword-only path
+                all_ranked = rank_atoms(conn, analysis_dict)
+                ranked = all_ranked[:RESUME_ATOM_COUNT]
+
+            actual_atom_ids = [a.atom_id for a in ranked]
+
+            # Compare against expected selection
+            expected_selection = fixture["expected_selection"]
+            expected_atom_ids = expected_selection["ranked_atom_ids"][:RESUME_ATOM_COUNT]
+
+            selection_status, selection_diffs = _compare_selection(
+                expected_atom_ids, actual_atom_ids
+            )
+
+            # Step 6 & 7: Composition + linting (mock mode)
+            if not live:
+                resume_dict = fixture.get("mock_resume", {})
+                cover_letter_dict = fixture.get("mock_cover_letter", {})
+            else:
+                raise NotImplementedError("Live mode not yet supported")
+
+            # Construct ApplicationAnalysis model for linter
+            analysis_model = ApplicationAnalysis.model_validate(analysis_dict)
+
+            settings = Settings()
+            lint_result = lint_outputs(
+                resume_dict, cover_letter_dict, analysis_model, settings
+            )
+
+            # Check thresholds
+            thresholds = fixture["thresholds"]
+
+            # Check must-haves coverage
+            must_haves = analysis_dict.get("must_haves", [])
+            coverage = coverage_checklist(must_haves, ranked)
+            covered_count = sum(1 for c in coverage if c.covered)
+            required_mh = thresholds.get("required_must_haves_covered", 0)
+
+            lint_status, lint_scores, lint_threshold_results = _check_lint_thresholds(
+                lint_result, thresholds, ranked
+            )
+
+            # Override must_haves check in threshold results
+            mh_pass = covered_count >= required_mh
+            lint_threshold_results["must_haves_covered"] = {
+                "actual": covered_count,
+                "threshold": required_mh,
+                "pass": mh_pass,
+            }
+            if not mh_pass:
+                lint_status = "fail"
+
+            # Step 8: Compute per-fixture overall status
+            overall_status = _worst_status(
+                analysis_status, selection_status, lint_status
+            )
+
+            return {
+                "fixture_name": fixture_name,
+                "analysis_status": analysis_status,
+                "selection_status": selection_status,
+                "lint_status": lint_status,
+                "overall_status": overall_status,
+                "analysis_diffs": analysis_diffs,
+                "selection_diffs": selection_diffs,
+                "lint_scores": lint_scores,
+                "lint_threshold_results": lint_threshold_results,
+            }
+
+        finally:
+            conn.close()
+    finally:
+        # Clean up temp DB
+        try:
+            os.unlink(tmp_db_path)
+        except OSError:
+            pass
+
+
+def _store_results(
+    db_path: str,
+    run_id: str,
+    started_at: str,
+    ended_at: str,
+    prompt_versions: dict[str, str],
+    fixture_names: list[str],
+    overall_status: str,
+    report_json: str,
+    mode: str,
+    fixture_results: list[dict[str, Any]],
+) -> None:
+    """Write regression results to the target database."""
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            """INSERT INTO regression_runs
+               (regression_run_id, started_at, ended_at, prompt_versions,
+                fixture_names, overall_status, report_json, mode)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+            (
+                run_id,
+                started_at,
+                ended_at,
+                json.dumps(prompt_versions),
+                json.dumps(fixture_names),
+                overall_status,
+                report_json,
+                mode,
+            ),
+        )
+
+        for result in fixture_results:
+            conn.execute(
+                """INSERT INTO regression_fixture_results
+                   (regression_run_id, fixture_name, analysis_status,
+                    selection_status, lint_status, overall_status,
+                    analysis_diffs, selection_diffs,
+                    lint_scores, lint_threshold_results)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    run_id,
+                    result["fixture_name"],
+                    result["analysis_status"],
+                    result["selection_status"],
+                    result["lint_status"],
+                    result["overall_status"],
+                    json.dumps(result.get("analysis_diffs", {})),
+                    json.dumps(result.get("selection_diffs", {})),
+                    json.dumps(result.get("lint_scores", {})),
+                    json.dumps(result.get("lint_threshold_results", {})),
+                ),
+            )
+
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _format_report(
+    started_at: str,
+    prompt_versions: dict[str, str],
+    fixture_results: list[dict[str, Any]],
+    overall_status: str,
+) -> str:
+    """Format the terminal report per PRD FR-13."""
+    lines: list[str] = []
+    lines.append(f"=== Regression Report: {started_at} ===")
+
+    # Prompt versions
+    pv_parts = []
+    for name, version_hash in sorted(prompt_versions.items()):
+        short_name = name.replace(".md", "")
+        short_hash = version_hash[:8] if version_hash != "not_found" else "N/A"
+        pv_parts.append(f"{short_name} ({short_hash})")
+    lines.append(f"Prompt versions: {', '.join(pv_parts)}")
+
+    total = len(fixture_results)
+    pass_count = sum(1 for r in fixture_results if r["overall_status"] == "pass")
+    warn_count = sum(1 for r in fixture_results if r["overall_status"] == "warn")
+    fail_count = sum(1 for r in fixture_results if r["overall_status"] == "fail")
+    lines.append(
+        f"Fixtures: {total}  Pass: {pass_count}  Warn: {warn_count}  Fail: {fail_count}"
+    )
+    lines.append("")
+
+    for result in fixture_results:
+        status_label = result["overall_status"].upper()
+        lines.append(f"FIXTURE: {result['fixture_name']:<30} {status_label}")
+
+        # Analysis
+        a_status = result["analysis_status"].upper()
+        a_detail = "no diffs" if result["analysis_status"] == "pass" else "diffs found"
+        lines.append(f"  Analysis:  {a_status} ({a_detail})")
+
+        # Selection
+        s_status = result["selection_status"].upper()
+        lines.append(f"  Selection: {s_status}")
+
+        # Lint
+        l_status = result["lint_status"].upper()
+        lint_scores = result.get("lint_scores", {})
+        kw_cov = lint_scores.get("keyword_coverage", 0)
+        thresholds = result.get("lint_threshold_results", {})
+        kw_threshold = thresholds.get("keyword_coverage", {}).get("threshold", 0)
+        lines.append(
+            f"  Lint:      {l_status} (keyword_coverage {kw_cov:.2f} >= {kw_threshold:.2f})"
+        )
+        lines.append("")
+
+    lines.append(f"Overall: {overall_status.upper()}")
+    return "\n".join(lines)
+
+
+def run_regressions(
+    fixture_names: list[str] | None = None,
+    *,
+    live: bool = False,
+    db_path: str | None = None,
+) -> dict[str, Any]:
+    """Run regression tests against golden fixtures.
+
+    Args:
+        fixture_names: Optional list of fixture names to run. If None, all
+            discovered fixtures are run.
+        live: If True, make real LLM calls. If False (default), use mock mode.
+        db_path: Path to the database for storing results. Defaults to
+            data/pipeline.db.
+
+    Returns:
+        Dict with regression run metadata and per-fixture results.
+    """
+    started_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    run_id = f"reg-{uuid.uuid4().hex[:12]}"
+    mode = "live" if live else "mock"
+
+    # Discover fixtures
+    fixture_dirs = _discover_fixtures(fixture_names)
+    if not fixture_dirs:
+        logger.warning("No golden fixtures found")
+        return {
+            "regression_run_id": run_id,
+            "started_at": started_at,
+            "fixture_names": [],
+            "overall_status": "pass",
+            "fixture_results": [],
+            "mode": mode,
+        }
+
+    # Collect prompt versions
+    prompt_versions = _get_prompt_versions()
+
+    # Run each fixture
+    fixture_results: list[dict[str, Any]] = []
+    for fixture_dir in fixture_dirs:
+        result = _run_fixture(fixture_dir, live=live)
+        fixture_results.append(result)
+
+    # Compute overall status
+    if fixture_results:
+        overall_status = _worst_status(
+            *(r["overall_status"] for r in fixture_results)
+        )
+    else:
+        overall_status = "pass"
+
+    ended_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+    # Format report
+    report = _format_report(
+        started_at, prompt_versions, fixture_results, overall_status
+    )
+
+    # Print report
+    print(report)
+
+    # Store results
+    target_db = db_path or os.path.join(os.getcwd(), "data", "pipeline.db")
+    actual_fixture_names = [r["fixture_name"] for r in fixture_results]
+
+    try:
+        _store_results(
+            target_db,
+            run_id,
+            started_at,
+            ended_at,
+            prompt_versions,
+            actual_fixture_names,
+            overall_status,
+            report,
+            mode,
+            fixture_results,
+        )
+    except Exception as exc:
+        logger.warning("Failed to store regression results: %s", exc)
+
+    return {
+        "regression_run_id": run_id,
+        "started_at": started_at,
+        "ended_at": ended_at,
+        "prompt_versions": prompt_versions,
+        "fixture_names": actual_fixture_names,
+        "overall_status": overall_status,
+        "fixture_results": fixture_results,
+        "report": report,
+        "mode": mode,
+    }
