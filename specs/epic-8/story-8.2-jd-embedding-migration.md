@@ -2,7 +2,7 @@
 id: "8.2"
 epic: 8
 title: "Migration 008: jd_embedding Column on application_analysis"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: small

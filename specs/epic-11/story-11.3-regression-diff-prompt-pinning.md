@@ -2,7 +2,7 @@
 id: "11.3"
 epic: 11
 title: "Regression Diff and Prompt Version Pinning"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: high
 estimation: medium

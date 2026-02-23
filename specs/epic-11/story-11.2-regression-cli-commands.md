@@ -2,7 +2,7 @@
 id: "11.2"
 epic: 11
 title: "Regression CLI Commands"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: high
 estimation: small

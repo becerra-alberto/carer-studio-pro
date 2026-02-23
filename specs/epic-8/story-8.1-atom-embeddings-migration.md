@@ -2,7 +2,7 @@
 id: "8.1"
 epic: 8
 title: "Migration 007: atom_embeddings Table"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: small

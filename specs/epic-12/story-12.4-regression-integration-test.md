@@ -2,7 +2,7 @@
 id: "12.4"
 epic: 12
 title: "Regression Integration Test (CI-Ready)"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: medium

@@ -2,7 +2,7 @@
 id: "10.2"
 epic: 10
 title: "Migrations 009-010: background_tasks and regression tables"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: small

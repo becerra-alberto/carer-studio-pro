@@ -2,7 +2,7 @@
 id: "12.1"
 epic: 12
 title: "Background Task Infrastructure and Embedding Server Endpoints"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: high
 estimation: medium

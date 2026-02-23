@@ -2,7 +2,7 @@
 id: "12.3"
 epic: 12
 title: "E2E Tests for Phase 3 Server Endpoints"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: medium
 estimation: medium

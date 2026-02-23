@@ -2,7 +2,7 @@
 id: "8.3"
 epic: 8
 title: "Embedding Model Wrapper and Build Pipeline"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: medium

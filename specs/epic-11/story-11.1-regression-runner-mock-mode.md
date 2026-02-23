@@ -2,7 +2,7 @@
 id: "11.1"
 epic: 11
 title: "Regression Runner: Mock Mode"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: large

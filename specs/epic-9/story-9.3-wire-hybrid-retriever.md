@@ -2,7 +2,7 @@
 id: "9.3"
 epic: 9
 title: "Wire Hybrid Retriever into Generate Pipeline and Update HITL Gate B"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: high
 estimation: medium

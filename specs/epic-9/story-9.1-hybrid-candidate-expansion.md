@@ -2,7 +2,7 @@
 id: "9.1"
 epic: 9
 title: "Hybrid Retrieval Stage 1 Candidate Expansion"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: medium

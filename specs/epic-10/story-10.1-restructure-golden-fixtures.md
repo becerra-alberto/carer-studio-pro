@@ -2,7 +2,7 @@
 id: "10.1"
 epic: 10
 title: "Restructure golden fixtures into per-fixture subdirectories"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: medium
