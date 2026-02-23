@@ -48,6 +48,7 @@ from pipeline.linter import lint_outputs
 from pipeline.llm import load_prompt
 from pipeline.models.analysis import ApplicationAnalysis
 from pipeline.renderer import render_cover_letter_pdf, render_resume_pdf
+from pipeline.hybrid_retriever import constrained_rerank, expand_candidates
 from pipeline.retriever import ScoredAtom, coverage_checklist, rank_atoms
 
 logger = logging.getLogger(__name__)
@@ -189,18 +190,29 @@ def _display_gate_b(
     ranked_atoms: list[ScoredAtom],
     coverage: list[Any],
     out: TextIO,
+    *,
+    retrieval_method: str = "keyword",
+    pool_size: int | None = None,
 ) -> None:
     """Display ranked atoms and coverage checklist for Gate B review."""
-    out.write(
-        f"=== HITL Gate B: Atom Selection ({len(ranked_atoms)} candidates) ===\n\n"
-    )
+    if retrieval_method == "hybrid" and pool_size is not None:
+        out.write(
+            f"=== HITL Gate B: Atom Selection "
+            f"({len(ranked_atoms)} selected from {pool_size} candidates, hybrid) ===\n\n"
+        )
+    else:
+        out.write(
+            f"=== HITL Gate B: Atom Selection ({len(ranked_atoms)} candidates) ===\n\n"
+        )
     for i, atom in enumerate(ranked_atoms[:RESUME_ATOM_COUNT], 1):
         preview = atom.text_canonical[:60]
         if len(atom.text_canonical) > 60:
             preview += "..."
         out.write(
             f"  {i:2d}. [{atom.atom_type:20s}]"
-            f" score={atom.final_score:.3f} | {preview}\n"
+            f" score={atom.final_score:.3f}"
+            f" sim={atom.semantic_similarity_score:.2f}"
+            f" | {preview}\n"
         )
     out.write("\nCoverage:\n")
     for item in coverage:
@@ -220,6 +232,8 @@ def _gate_b(
     skip_hitl: bool = False,
     input_fn: TextIO | None = None,
     output_fn: TextIO | None = None,
+    retrieval_method: str = "keyword",
+    pool_size: int | None = None,
 ) -> tuple[list[ScoredAtom], bool]:
     """HITL Gate B: atom selection review.
 
@@ -239,7 +253,13 @@ def _gate_b(
     out = output_fn or sys.stdout
     inp = input_fn or sys.stdin
 
-    _display_gate_b(ranked_atoms, coverage, out)
+    _display_gate_b(
+        ranked_atoms,
+        coverage,
+        out,
+        retrieval_method=retrieval_method,
+        pool_size=pool_size,
+    )
 
     line = inp.readline()
     if not line:
@@ -419,7 +439,29 @@ def run_generation_pipeline(
         # ---------------------------------------------------------------------
         current_stage = "retrieval"
         t0 = time.monotonic()
-        ranked_atoms = rank_atoms(conn, analysis_dict)
+
+        # Check if embeddings exist for hybrid retrieval
+        try:
+            has_embeddings = conn.execute(
+                "SELECT COUNT(*) FROM atom_embeddings"
+            ).fetchone()[0] > 0
+        except sqlite3.OperationalError:
+            has_embeddings = False
+
+        if has_embeddings:
+            expanded = expand_candidates(conn, analysis_dict)
+            pool_size = len(expanded)
+            ranked_atoms = constrained_rerank(
+                expanded,
+                analysis_dict,
+                n_select=RESUME_ATOM_COUNT,
+            )
+            retrieval_method = "hybrid"
+        else:
+            ranked_atoms = rank_atoms(conn, analysis_dict)
+            pool_size = None
+            retrieval_method = "keyword"
+
         timing["retrieval_ms"] = int((time.monotonic() - t0) * 1000)
 
         coverage = coverage_checklist(analysis_dict.get("must_haves", []), ranked_atoms)
@@ -436,6 +478,8 @@ def run_generation_pipeline(
             skip_hitl=skip_hitl,
             input_fn=input_fn,
             output_fn=output_fn,
+            retrieval_method=retrieval_method,
+            pool_size=pool_size,
         )
         if aborted:
             return {

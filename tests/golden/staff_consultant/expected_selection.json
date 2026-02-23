@@ -1,0 +1,37 @@
+{
+  "_doc": "Computed using rank_atoms() algorithm. Keywords: consulting, strategy, stakeholder management, data analysis, python, sql, excel, powerpoint, tableau, transformation (10 total). Rubric: kw=0.30, domain=0.30, impact=0.25, leadership=0.15. Note: multi-word keywords like 'stakeholder management' and 'data analysis' do NOT match hyphenated domain tags (substring match requires exact character match).",
+  "ranked_atom_ids": [
+    "sc-001",
+    "sc-002",
+    "sc-007",
+    "sc-008",
+    "sc-004",
+    "sc-006",
+    "sc-012",
+    "sc-005",
+    "sc-011",
+    "sc-003",
+    "sc-009",
+    "sc-010",
+    "sc-013",
+    "sc-014",
+    "sc-015"
+  ],
+  "scores": {
+    "sc-001": {"final_score": 0.5750, "kw_matched": 5, "note": "consulting,transformation,strategy,powerpoint,excel"},
+    "sc-002": {"final_score": 0.5750, "kw_matched": 5, "note": "consulting,strategy,sql,tableau,python"},
+    "sc-007": {"final_score": 0.5450, "kw_matched": 4, "note": "consulting,transformation,strategy,powerpoint"},
+    "sc-008": {"final_score": 0.5150, "kw_matched": 3, "note": "consulting,excel,sql"},
+    "sc-004": {"final_score": 0.4150, "kw_matched": 3, "note": "consulting,strategy,powerpoint"},
+    "sc-006": {"final_score": 0.4150, "kw_matched": 3, "note": "python,excel,sql"},
+    "sc-012": {"final_score": 0.4150, "kw_matched": 3, "note": "excel,python,sql"},
+    "sc-005": {"final_score": 0.4000, "kw_matched": 1, "note": "consulting; leadership bonus"},
+    "sc-011": {"final_score": 0.4000, "kw_matched": 1, "note": "consulting; leadership bonus"},
+    "sc-003": {"final_score": 0.3850, "kw_matched": 2, "note": "sql,tableau"},
+    "sc-009": {"final_score": 0.3850, "kw_matched": 2, "note": "consulting,powerpoint"},
+    "sc-010": {"final_score": 0.3850, "kw_matched": 2, "note": "consulting,transformation"},
+    "sc-013": {"final_score": 0.3550, "kw_matched": 1, "note": "consulting"},
+    "sc-014": {"final_score": 0.3550, "kw_matched": 1, "note": "consulting"},
+    "sc-015": {"final_score": 0.3450, "kw_matched": 4, "note": "sql,python,tableau,excel"}
+  }
+}

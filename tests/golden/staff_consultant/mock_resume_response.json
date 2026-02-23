@@ -1,0 +1,98 @@
+{
+  "header": {
+    "name": "Morgan Chen",
+    "email": "morgan@example.com",
+    "phone": "555-0120",
+    "location": "Chicago, IL",
+    "linkedin_url": "",
+    "portfolio_url": ""
+  },
+  "summary": {
+    "text": "Staff consultant with seven years driving digital transformation and data analytics strategy for Fortune 500 clients delivering measurable business outcomes.",
+    "atom_ids": ["sc-001", "sc-002"]
+  },
+  "experiences": [
+    {
+      "company": "Meridian Strategy Group",
+      "title": "Senior Consultant",
+      "start_date": "Apr 2021",
+      "end_date": "Present",
+      "location": "Remote",
+      "bullets": [
+        {
+          "text": "Led digital transformation delivering $15M in operational savings.",
+          "atom_ids": ["sc-001"],
+          "keywords_covered": ["transformation", "consulting"]
+        },
+        {
+          "text": "Designed analytics strategy increasing revenue attribution by 35%.",
+          "atom_ids": ["sc-002"],
+          "keywords_covered": ["strategy", "data analysis"]
+        },
+        {
+          "text": "Identified $8M cost reduction via process mining and workshops.",
+          "atom_ids": ["sc-008"],
+          "keywords_covered": ["stakeholder management", "data analysis"]
+        }
+      ]
+    },
+    {
+      "company": "Apex Consulting Partners",
+      "title": "Consultant",
+      "start_date": "Sep 2018",
+      "end_date": "Mar 2021",
+      "location": "New York, NY",
+      "bullets": [
+        {
+          "text": "Built Python financial model reducing forecast error to 3%.",
+          "atom_ids": ["sc-006"],
+          "keywords_covered": ["python", "data analysis"]
+        },
+        {
+          "text": "Created engagement methodology adopted by 200 consultants firm-wide.",
+          "atom_ids": ["sc-004"],
+          "keywords_covered": ["consulting", "strategy"]
+        }
+      ]
+    },
+    {
+      "company": "DataBridge Analytics",
+      "title": "Business Analyst",
+      "start_date": "Jun 2016",
+      "end_date": "Aug 2018",
+      "location": "Boston, MA",
+      "bullets": [
+        {
+          "text": "Built competitive intelligence dashboard tracking 15 competitors.",
+          "atom_ids": ["sc-012"],
+          "keywords_covered": ["excel", "python"]
+        }
+      ]
+    }
+  ],
+  "skills": {
+    "atom_ids": ["sc-003"],
+    "categories": [
+      {
+        "category": "Strategy",
+        "skills": ["Management Consulting", "Digital Transformation", "Change Management"]
+      },
+      {
+        "category": "Analytics",
+        "skills": ["SQL", "Python", "Tableau", "Excel"]
+      },
+      {
+        "category": "Communication",
+        "skills": ["PowerPoint", "Executive Presentations", "Stakeholder Management"]
+      }
+    ]
+  },
+  "education": [
+    {
+      "institution": "Northwestern University",
+      "degree": "MBA",
+      "field_of_study": "Strategy and Operations",
+      "graduation_year": "2016"
+    }
+  ]
+}

@@ -1,52 +1,34 @@
-# Source: phase2_prd_prompt.md
-# Generated: 2026-02-22T08:00:00Z
-# Stories: 1.1, 1.2, 1.3, 2.1, 2.2, 2.3, 2.4, 2.5, 3.1, 3.2, 3.3, 3.4, 3.5, 4.1, 4.2, 4.3, 4.4, 4.5, 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 6.1, 6.2, 6.3, 6.4, 6.5, 6.6
+# Source: tasks/prd-phase3-retrieval-regression.md
+# Generated: 2026-02-23T00:00:00Z
+# Stories: 8.1, 8.2, 8.3, 8.4, 9.1, 9.2, 9.3, 10.1, 10.2, 11.1, 11.2, 11.3, 11.4, 12.1, 12.2, 12.3, 12.4
 
-# Ralph Story Queue — Phase 2: End-to-End Generation
+# Ralph Story Queue — Phase 3: Embedding Index, Hybrid Retrieval & Regression Harness
 # Format: ID | Title
 
-# [batch:1] — foundational: schema, models, config (all independent)
-1.1 | Phase 2 database migration
-1.2 | Phase 2 Pydantic models
-1.3 | Phase 2 configuration settings
+# [batch:1] — migrations, golden fixture restructure (foundation, no code dependencies)
+8.1 | Migration 007: atom_embeddings Table
+8.2 | Migration 008: jd_embedding Column on application_analysis
+10.1 | Restructure Golden Fixtures into Per-Fixture Subdirectories
+10.2 | Migrations 009-010: background_tasks and regression tables
 
-# [batch:2] — core modules: analyzer, retriever, run manager (depend on batch 1)
-2.1 | JD analysis prompt and LLM invocation
-3.1 | Keyword scoring engine
-3.3 | Run tracking initialization
+# [batch:2] — embedding model, build pipeline, hybrid retrieval core
+8.3 | Embedding Model Wrapper and Build Pipeline
+8.4 | build_embeddings CLI and JD Query Embedding
+9.1 | Hybrid Retrieval Stage 1 Candidate Expansion
+9.2 | Deterministic Constrained Reranker
 
-# [batch:3] — secondary modules: HITL, coverage, linter, templates, composer (depend on batch 2)
-2.2 | HITL Gate A — analysis review UI
-2.4 | FastAPI /analyze and /analysis endpoints
-3.2 | Coverage checklist computation
-4.1 | Resume composition prompt and invocation
-5.1 | Deterministic linter
-5.2 | HTML templates for resume and cover letter
+# [batch:3] — pipeline integration, regression runner, server infrastructure
+# NOTE: 11.1 depends on 9.3 (intra-batch dependency); Ralph must sequence 9.3 before 11.1
+9.3 | Wire Hybrid Retriever into Generate Pipeline and Update HITL Gate B
+11.1 | Regression Runner Mock Mode
+11.2 | Regression CLI Commands
+12.1 | Background Task Infrastructure and Embedding Server Endpoints
 
-# [batch:4] — integration: CLI, gates, renderer, cover letter, citation (depend on batch 3)
-2.3 | analyze_jd CLI command
-2.5 | Module C unit tests
-3.4 | HITL Gate B — atom selection review
-4.2 | Cover letter composition prompt and invocation
-4.3 | Citation audit engine
-5.3 | PDF renderer via Playwright
+# [batch:4] — regression features and regression server endpoints
+11.3 | Regression Diff and Prompt Version Pinning
+11.4 | Regression Runner Live Mode
+12.2 | Regression Server Endpoints
 
-# [batch:5] — advanced: repair, deliverer, HITL Gate C, run endpoints, retriever tests (depend on batch 4)
-3.5 | Module D unit tests
-4.4 | Composition repair loop
-5.4 | File deliverer with versioned paths
-5.5 | HITL Gate C — generation review
-6.3 | FastAPI run management endpoints
-
-# [batch:6] — orchestration + remaining tests (depend on batch 5)
-4.5 | Module E unit tests
-5.6 | Module F unit tests
-6.1 | generate_assets pipeline orchestrator
-
-# [batch:7] — CLI + e2e (depend on batch 6)
-6.2 | generate_assets and run management CLI commands
-6.4 | Playwright e2e tests for Phase 2 endpoints
-
-# [batch:8] — golden run (depend on batch 7)
-6.5 | Golden run integration test
-6.6 | Skip-HITL end-to-end pipeline test
+# [batch:5] — e2e tests and CI integration test
+12.3 | E2E Tests for Phase 3 Server Endpoints
+12.4 | Regression Integration Test (CI-Ready)

@@ -1,0 +1,9 @@
+{
+  "fixture_name": "senior_data_engineer",
+  "role_title": "Senior Data Engineer",
+  "company": "Acme Analytics Corp",
+  "role_archetype": "data",
+  "seniority_level": "senior",
+  "date_created": "2026-02-22",
+  "notes": "Migrated from Phase 2 flat golden files."
+}

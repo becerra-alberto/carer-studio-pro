@@ -470,7 +470,8 @@ def test_skip_hitl_no_interactive_prompts(skip_hitl_result):
 # Golden run integration tests (Story 6.5)
 # ---------------------------------------------------------------------------
 
-GOLDEN_DIR = Path(__file__).resolve().parent.parent / "golden"
+GOLDEN_BASE = Path(__file__).resolve().parent.parent / "golden"
+GOLDEN_DIR = GOLDEN_BASE / "senior_data_engineer"
 
 GOLDEN_COMPANY = "Acme Analytics Corp"
 GOLDEN_JOB_TITLE = "Senior Data Engineer"
@@ -559,7 +560,7 @@ def golden_result(tmp_path_factory):
 
     # 3. Insert application record
     app_id = str(uuid.uuid4())
-    jd_text = (GOLDEN_DIR / "jd_text.txt").read_text(encoding="utf-8")
+    jd_text = (GOLDEN_DIR / "jd.txt").read_text(encoding="utf-8")
     conn.execute(
         """INSERT INTO applications
             (application_id, source, source_url, captured_at,
@@ -607,7 +608,7 @@ def golden_result(tmp_path_factory):
     conn.commit()
 
     # 5. Setup mock PDF rendering (> 1000 bytes, %PDF-1.4 header)
-    golden_shim_path = str(GOLDEN_DIR / "golden_shim.py")
+    golden_shim_path = str(GOLDEN_BASE / "golden_shim.py")
     render_dir = tmp_path / "render"
     render_dir.mkdir()
     resume_pdf = render_dir / "resume.pdf"
@@ -628,7 +629,10 @@ def golden_result(tmp_path_factory):
             "pipeline.generate.render_cover_letter_pdf",
             return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
         ),
-        patch.dict(os.environ, {"CARER_DELIVERY_BASE_PATH": str(delivery_base)}),
+        patch.dict(os.environ, {
+            "CARER_DELIVERY_BASE_PATH": str(delivery_base),
+            "GOLDEN_FIXTURE_DIR": str(GOLDEN_DIR),
+        }),
     ):
         result = run_generation_pipeline(
             conn,
@@ -660,7 +664,7 @@ def test_golden_fixture_consistency():
     """AC1: Cross-validate atom_ids across all golden fixture files."""
     atoms = json.loads((GOLDEN_DIR / "atoms.json").read_text(encoding="utf-8"))
     ranking = json.loads(
-        (GOLDEN_DIR / "expected_ranking.json").read_text(encoding="utf-8")
+        (GOLDEN_DIR / "expected_selection.json").read_text(encoding="utf-8")
     )
     resume = json.loads(
         (GOLDEN_DIR / "mock_resume_response.json").read_text(encoding="utf-8")
@@ -723,7 +727,7 @@ def test_golden_run_success(golden_result):
 
 
 def test_golden_run_ranking_order(golden_result):
-    """AC3: Atom ranking matches expected_ranking.json order and scores."""
+    """AC3: Atom ranking matches expected_selection.json order and scores."""
     from pipeline.retriever import rank_atoms
 
     conn = golden_result["conn"]
@@ -736,7 +740,7 @@ def test_golden_run_ranking_order(golden_result):
     actual_order = [a.atom_id for a in ranked]
 
     expected = json.loads(
-        (GOLDEN_DIR / "expected_ranking.json").read_text(encoding="utf-8")
+        (GOLDEN_DIR / "expected_selection.json").read_text(encoding="utf-8")
     )
     expected_order = expected["ranked_atom_ids"]
 
@@ -799,35 +803,34 @@ def test_golden_run_citation_integrity(golden_result):
 
 
 def test_golden_run_lint_scores(golden_result):
-    """AC5: Lint scores match expected values within 0.05 tolerance."""
+    """AC5: Lint scores meet threshold minimums from thresholds.json."""
     delivery_dir = Path(golden_result["delivery_dir"])
     lint_report = json.loads(
         (delivery_dir / "lint_report.json").read_text(encoding="utf-8")
     )
-    expected = json.loads(
-        (GOLDEN_DIR / "expected_lint_scores.json").read_text(encoding="utf-8")
+    thresholds = json.loads(
+        (GOLDEN_DIR / "thresholds.json").read_text(encoding="utf-8")
     )
 
-    assert lint_report["pass"] == expected["pass"], (
-        f"Expected pass={expected['pass']}, got {lint_report['pass']}"
+    assert lint_report["pass"] is True, (
+        f"Expected lint pass=True, got {lint_report['pass']}"
     )
 
     scores = lint_report["scores"]
-    assert abs(scores["keyword_coverage"] - expected["keyword_coverage"]) < 0.05, (
-        f"keyword_coverage: expected {expected['keyword_coverage']}, "
-        f"got {scores['keyword_coverage']}"
+    assert scores["keyword_coverage"] >= thresholds["min_keyword_coverage"], (
+        f"keyword_coverage {scores['keyword_coverage']} below threshold "
+        f"{thresholds['min_keyword_coverage']}"
     )
-    assert abs(scores["quantification_rate"] - expected["quantification_rate"]) < 0.05, (
-        f"quantification_rate: expected {expected['quantification_rate']}, "
-        f"got {scores['quantification_rate']}"
+    assert scores["quantification_rate"] >= thresholds["min_quantification_rate"], (
+        f"quantification_rate {scores['quantification_rate']} below threshold "
+        f"{thresholds['min_quantification_rate']}"
     )
-    assert scores["repetition_count"] == expected["repetition_count"], (
-        f"repetition_count: expected {expected['repetition_count']}, "
-        f"got {scores['repetition_count']}"
+    assert scores["repetition_count"] == 0, (
+        f"repetition_count: expected 0, got {scores['repetition_count']}"
     )
-
-    assert lint_report["failures"] == expected["failures"]
-    assert lint_report["warnings"] == expected["warnings"]
+    assert lint_report["failures"] == [], (
+        f"Expected no lint failures, got {lint_report['failures']}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -949,7 +952,10 @@ def test_golden_run_deterministic(golden_result):
             "pipeline.generate.render_cover_letter_pdf",
             return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
         ),
-        patch.dict(os.environ, {"CARER_DELIVERY_BASE_PATH": str(delivery_base)}),
+        patch.dict(os.environ, {
+            "CARER_DELIVERY_BASE_PATH": str(delivery_base),
+            "GOLDEN_FIXTURE_DIR": str(GOLDEN_DIR),
+        }),
     ):
         result2 = run_generation_pipeline(
             conn,

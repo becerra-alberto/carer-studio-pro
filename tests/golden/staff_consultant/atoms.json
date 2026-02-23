@@ -1,0 +1,137 @@
+[
+  {
+    "atom_id": "sc-001",
+    "atom_type": "achievement",
+    "text_canonical": "Led enterprise digital transformation program delivering $15M in operational savings across three business units",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "transformation", "strategy"],
+    "tool_tags": ["powerpoint", "excel"]
+  },
+  {
+    "atom_id": "sc-002",
+    "atom_type": "project",
+    "text_canonical": "Designed data analytics strategy for Fortune 500 retailer increasing revenue attribution accuracy by 35%",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "data-analysis", "strategy"],
+    "tool_tags": ["sql", "tableau", "python"]
+  },
+  {
+    "atom_id": "sc-003",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Advanced SQL and Tableau expertise delivering executive dashboards for C-suite stakeholders at five clients",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["data-analysis", "stakeholder-management"],
+    "tool_tags": ["sql", "tableau"]
+  },
+  {
+    "atom_id": "sc-004",
+    "atom_type": "process_system_design",
+    "text_canonical": "Created client engagement methodology adopted as firm-wide standard for 200 consultants",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["consulting", "strategy"],
+    "tool_tags": ["powerpoint"]
+  },
+  {
+    "atom_id": "sc-005",
+    "atom_type": "leadership",
+    "text_canonical": "Managed team of eight consultants across two concurrent client engagements with 98% satisfaction",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "stakeholder-management"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "sc-006",
+    "atom_type": "achievement",
+    "text_canonical": "Developed Python financial model reducing quarterly forecasting error from 12% to 3%",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["data-analysis", "strategy"],
+    "tool_tags": ["python", "excel"]
+  },
+  {
+    "atom_id": "sc-007",
+    "atom_type": "project",
+    "text_canonical": "Delivered organizational restructuring roadmap for 5000-person division spanning four regions",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "transformation", "strategy"],
+    "tool_tags": ["powerpoint"]
+  },
+  {
+    "atom_id": "sc-008",
+    "atom_type": "achievement",
+    "text_canonical": "Identified $8M cost reduction opportunity through process mining and stakeholder workshop analysis",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["consulting", "data-analysis", "stakeholder-management"],
+    "tool_tags": ["excel", "sql"]
+  },
+  {
+    "atom_id": "sc-009",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Expert in PowerPoint executive communication winning three competitive proposal presentations",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["consulting", "stakeholder-management"],
+    "tool_tags": ["powerpoint"]
+  },
+  {
+    "atom_id": "sc-010",
+    "atom_type": "process_system_design",
+    "text_canonical": "Designed change management framework for technology adoption programs across healthcare vertical",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "transformation"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "sc-011",
+    "atom_type": "leadership",
+    "text_canonical": "Mentored four junior analysts to consultant-level promotions through structured development programs",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["consulting", "stakeholder-management"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "sc-012",
+    "atom_type": "project",
+    "text_canonical": "Built competitive intelligence dashboard using Excel and Python tracking 15 market competitors",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["data-analysis", "strategy"],
+    "tool_tags": ["excel", "python"]
+  },
+  {
+    "atom_id": "sc-013",
+    "atom_type": "achievement",
+    "text_canonical": "Secured $3.2M follow-on engagement through strategic account development and relationship management",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "stakeholder-management"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "sc-014",
+    "atom_type": "responsibility",
+    "text_canonical": "Owned client relationship management for three strategic accounts generating $6M annual revenue",
+    "review_status": "accepted",
+    "role_id": "role-sc-1",
+    "domain_tags": ["consulting", "stakeholder-management"],
+    "tool_tags": []
+  },
+  {
+    "atom_id": "sc-015",
+    "atom_type": "skill_evidence",
+    "text_canonical": "Proficient in SQL and Python data analysis with expertise in statistical modeling and visualization",
+    "review_status": "accepted",
+    "role_id": "role-sc-2",
+    "domain_tags": ["data-analysis"],
+    "tool_tags": ["sql", "python", "tableau"]
+  }
+]

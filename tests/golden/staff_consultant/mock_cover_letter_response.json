@@ -1,0 +1,27 @@
+{
+  "recipient": {
+    "company": "Meridian Strategy Group",
+    "name": "Hiring Manager",
+    "title": ""
+  },
+  "opening": {
+    "text": "I am writing to express my strong interest in the Staff Consultant position at Meridian Strategy Group. With seven years in management consulting and a track record of delivering data-driven transformation programs I am eager to contribute.",
+    "atom_ids": ["sc-001", "sc-002"]
+  },
+  "body_paragraphs": [
+    {
+      "text": "I led an enterprise digital transformation program that delivered $15M in operational savings and designed a data analytics strategy that improved revenue attribution by 35%. These experiences demonstrate my ability to drive strategic impact through rigorous data analysis.",
+      "atom_ids": ["sc-001", "sc-002"],
+      "must_haves_addressed": ["Strategic analysis and structured problem-solving", "Data analysis proficiency (SQL, Python, or similar)"]
+    },
+    {
+      "text": "My stakeholder management skills include presenting to C-suite executives across five client engagements and managing teams of eight consultants. I created a client engagement methodology now used firm-wide by 200 consultants.",
+      "atom_ids": ["sc-008", "sc-004"],
+      "must_haves_addressed": ["Stakeholder management at executive level", "Client engagement and project management", "Presentation and communication skills (PowerPoint)"]
+    }
+  ],
+  "closing": {
+    "text": "I look forward to discussing how my consulting and analytics expertise can contribute to Meridian Strategy Group. Thank you for your time.",
+    "atom_ids": ["sc-001"]
+  }
+}

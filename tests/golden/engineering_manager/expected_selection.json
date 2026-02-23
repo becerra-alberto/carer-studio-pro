@@ -1,0 +1,39 @@
+{
+  "_doc": "Computed using rank_atoms() algorithm. Keywords: team leadership, agile, scrum, CI/CD, system design, microservices, cloud, python, github, jira (10 total). Rubric: kw=0.30, domain=0.25, impact=0.30, leadership=0.15. Note: multi-word keywords like 'team leadership' do NOT match hyphenated domain tags like 'team-building' (substring match requires exact character match).",
+  "ranked_atom_ids": [
+    "em-002",
+    "em-012",
+    "em-001",
+    "em-003",
+    "em-006",
+    "em-008",
+    "em-009",
+    "em-014",
+    "em-011",
+    "em-016",
+    "em-013",
+    "em-007",
+    "em-004",
+    "em-005",
+    "em-015",
+    "em-010"
+  ],
+  "scores": {
+    "em-002": {"final_score": 0.5650, "kw_matched": 4, "note": "microservices,cloud,python,github; leadership bonus"},
+    "em-012": {"final_score": 0.4667, "kw_matched": 5, "note": "agile,scrum,system design,python,jira"},
+    "em-001": {"final_score": 0.4600, "kw_matched": 2, "note": "agile,jira"},
+    "em-003": {"final_score": 0.4600, "kw_matched": 2, "note": "cloud,python"},
+    "em-006": {"final_score": 0.4600, "kw_matched": 2, "note": "cloud,github"},
+    "em-008": {"final_score": 0.4600, "kw_matched": 2, "note": "agile,jira"},
+    "em-009": {"final_score": 0.4367, "kw_matched": 4, "note": "ci/cd,github,python,cloud"},
+    "em-014": {"final_score": 0.4300, "kw_matched": 1, "note": "cloud"},
+    "em-011": {"final_score": 0.4067, "kw_matched": 3, "note": "agile,scrum,jira"},
+    "em-016": {"final_score": 0.4067, "kw_matched": 3, "note": "agile,jira,github"},
+    "em-013": {"final_score": 0.3917, "kw_matched": 1, "note": "github; leadership bonus"},
+    "em-007": {"final_score": 0.3617, "kw_matched": 0, "note": "leadership bonus only"},
+    "em-004": {"final_score": 0.3167, "kw_matched": 0, "note": "domain match only"},
+    "em-005": {"final_score": 0.3167, "kw_matched": 0, "note": "domain match only"},
+    "em-015": {"final_score": 0.3167, "kw_matched": 0, "note": "domain match only"},
+    "em-010": {"final_score": 0.2333, "kw_matched": 0, "note": "minimal match"}
+  }
+}

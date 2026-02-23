@@ -1,0 +1,7 @@
+{
+  "min_keyword_coverage": 0.70,
+  "min_quantification_rate": 0.50,
+  "max_estimated_pages_resume": 2.0,
+  "required_must_haves_covered": 1,
+  "required_atom_types_present": ["achievement", "project"]
+}

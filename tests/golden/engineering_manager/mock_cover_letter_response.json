@@ -1,0 +1,27 @@
+{
+  "recipient": {
+    "company": "TechVision Inc",
+    "name": "Hiring Manager",
+    "title": ""
+  },
+  "opening": {
+    "text": "I am excited to apply for the Engineering Manager position at TechVision Inc. With six years leading platform engineering teams and driving microservices migration I am well positioned to lead your team.",
+    "atom_ids": ["em-002", "em-001"]
+  },
+  "body_paragraphs": [
+    {
+      "text": "I scaled an engineering team from 8 to 24 engineers while leading a platform migration to microservices serving 5M daily users. My hands-on technical strategy and team leadership experience align with your need for an engineering leader who can grow teams and drive architecture.",
+      "atom_ids": ["em-001", "em-002"],
+      "must_haves_addressed": ["Team leadership experience with 5+ engineers", "System design and architecture experience"]
+    },
+    {
+      "text": "I have deep expertise in agile transformation having designed a Scrum playbook adopted across five teams and improved deployment from monthly to daily using GitHub CI/CD. My cloud infrastructure experience ensures reliable platform delivery.",
+      "atom_ids": ["em-012", "em-009"],
+      "must_haves_addressed": ["Agile/Scrum methodology expertise", "CI/CD pipeline management and DevOps practices", "Cloud infrastructure experience (AWS, GCP, or Azure)"]
+    }
+  ],
+  "closing": {
+    "text": "I would welcome the opportunity to discuss how my engineering leadership can strengthen TechVision platform team. Thank you for your consideration.",
+    "atom_ids": ["em-002"]
+  }
+}
