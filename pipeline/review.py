@@ -48,17 +48,17 @@ def _set_last_reviewed_id(conn: sqlite3.Connection, atom_id: str) -> None:
 
 
 def _fetch_pending_atoms(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Fetch atoms with review_status='pending', ordered by rowid.
+    """Fetch atoms needing review (pending + near_duplicate), ordered by rowid.
 
-    Atoms with suggested_merge_target set are treated as near-duplicates
-    and offered the merge action during review.
+    Near-duplicate atoms have suggested_merge_target set and are offered the
+    merge action during review.
     """
     rows = conn.execute(
         """SELECT atom_id, atom_type, text_canonical, domain_tags, tool_tags,
                   strength_score, evidence_refs, review_status, confidential,
                   suggested_merge_target
            FROM atoms
-           WHERE review_status = 'pending'
+           WHERE review_status IN ('pending', 'near_duplicate')
            ORDER BY rowid"""
     ).fetchall()
     columns = [

@@ -55,12 +55,12 @@ Do not create new top-level directories without explicit instruction. Shared SQL
 
 ```bash
 # Server
-start_server                    # Start FastAPI server (default port 8099)
+start-server                    # Start FastAPI server (default port 8099)
 
 # Ingestion
-ingest_artifacts                # Process career documents from ./user_docs/ (default)
-ingest_artifacts --full         # Full pipeline: ingest → boilerplate → atomize → dedup
-review_atoms                    # Interactive HITL atom review queue
+ingest-artifacts                # Process career documents from ./user_docs/ (default)
+ingest-artifacts --full         # Full pipeline: ingest → boilerplate → atomize → dedup
+review-atoms                    # Interactive HITL atom review queue
 
 # Tests
 pytest                          # Unit tests (pipeline) from project root
