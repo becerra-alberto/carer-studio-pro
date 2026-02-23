@@ -2,7 +2,7 @@
 id: "6.2"
 epic: 6
 title: "generate_assets and Run Management CLI Commands"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: medium

@@ -2,7 +2,7 @@
 id: "5.5"
 epic: 5
 title: "HITL Gate C -- Generation Review"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: high
 estimation: medium

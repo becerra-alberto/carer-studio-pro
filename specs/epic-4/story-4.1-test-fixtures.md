@@ -2,7 +2,7 @@
 id: "4.1"
 epic: 4
 title: "Create Test Fixtures: Mock LinkedIn HTML, Sample Documents, Claude Shim"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium

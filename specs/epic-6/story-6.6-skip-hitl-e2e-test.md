@@ -2,7 +2,7 @@
 id: "6.6"
 epic: 6
 title: "Skip-HITL End-to-End Pipeline Test"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: high
 estimation: small

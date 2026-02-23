@@ -2,7 +2,7 @@
 id: "2.4"
 epic: 2
 title: "FastAPI /analyze and /analysis Endpoints"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: medium
 estimation: medium

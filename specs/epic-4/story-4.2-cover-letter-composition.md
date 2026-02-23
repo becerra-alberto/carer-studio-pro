@@ -2,7 +2,7 @@
 id: "4.2"
 epic: 4
 title: "Cover Letter Composition Prompt and Invocation"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: medium

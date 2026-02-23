@@ -2,7 +2,7 @@
 id: "3.2"
 epic: 3
 title: "Coverage Checklist Computation"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: high
 estimation: small

@@ -2,7 +2,7 @@
 id: "5.1"
 epic: 5
 title: "Deterministic Linter"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: large

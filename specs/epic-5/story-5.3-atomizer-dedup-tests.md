@@ -2,7 +2,7 @@
 id: "5.3"
 epic: 5
 title: "Unit Tests for Schema Validation, Atomizer Fail-Closed, and Deduplication"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium

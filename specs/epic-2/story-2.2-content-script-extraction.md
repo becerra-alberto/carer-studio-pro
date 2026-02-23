@@ -2,7 +2,7 @@
 id: "2.2"
 epic: 2
 title: "Implement Content Script for LinkedIn DOM Extraction"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium

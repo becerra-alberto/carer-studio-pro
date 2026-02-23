@@ -2,7 +2,7 @@
 id: "1.1"
 epic: 1
 title: "Create SQLite Schema Migration and Migration Runner"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: critical
 estimation: medium

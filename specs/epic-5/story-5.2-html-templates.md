@@ -2,7 +2,7 @@
 id: "5.2"
 epic: 5
 title: "HTML Templates for Resume and Cover Letter"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: medium

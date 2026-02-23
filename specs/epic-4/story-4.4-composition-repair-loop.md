@@ -2,7 +2,7 @@
 id: "4.4"
 epic: 4
 title: "Composition Repair Loop"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: high
 estimation: medium

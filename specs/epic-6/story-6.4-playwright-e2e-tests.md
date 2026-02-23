@@ -2,7 +2,7 @@
 id: "6.4"
 epic: 6
 title: "Playwright E2E Tests for Phase 2 Endpoints"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: medium
 estimation: medium

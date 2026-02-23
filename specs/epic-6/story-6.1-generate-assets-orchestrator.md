@@ -2,7 +2,7 @@
 id: "6.1"
 epic: 6
 title: "generate_assets Pipeline Orchestrator"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: large

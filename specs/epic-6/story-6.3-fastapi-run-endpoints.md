@@ -2,7 +2,7 @@
 id: "6.3"
 epic: 6
 title: "FastAPI Run Management Endpoints"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: medium
 estimation: medium

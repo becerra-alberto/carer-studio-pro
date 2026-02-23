@@ -2,7 +2,7 @@
 id: "3.5"
 epic: 3
 title: "Implement Atomizer: LLM Invocation, Schema Validation, and Fail-Closed Handling"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: critical
 estimation: large

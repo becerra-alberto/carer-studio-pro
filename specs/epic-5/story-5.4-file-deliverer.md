@@ -2,7 +2,7 @@
 id: "5.4"
 epic: 5
 title: "File Deliverer with Versioned Paths"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: medium

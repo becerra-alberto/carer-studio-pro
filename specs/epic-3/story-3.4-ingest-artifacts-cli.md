@@ -2,7 +2,7 @@
 id: "3.4"
 epic: 3
 title: "Implement ingest_artifacts CLI Command with Hash-Based Skip and DB Writes"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: critical
 estimation: large

@@ -2,7 +2,7 @@
 id: "3.1"
 epic: 3
 title: "Implement File Extractors for PDF, DOCX, TXT, and Markdown"
-status: pending
+status: done
 source_prd: "tasks/prd-job-app-asset-pipeline.md"
 priority: high
 estimation: medium

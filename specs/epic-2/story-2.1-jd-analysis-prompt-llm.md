@@ -2,7 +2,7 @@
 id: "2.1"
 epic: 2
 title: "JD Analysis Prompt and LLM Invocation"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: critical
 estimation: large

@@ -2,7 +2,7 @@
 id: "2.3"
 epic: 2
 title: "analyze_jd CLI Command"
-status: pending
+status: done
 source_prd: "phase2_prd_prompt.md"
 priority: high
 estimation: small
