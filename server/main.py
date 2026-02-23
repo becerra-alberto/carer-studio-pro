@@ -21,18 +21,23 @@ from typing import Literal, Optional
 import json
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+import hashlib
+
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 from pipeline.analyzer import analyze_jd
+from pipeline.embeddings import build_embeddings
 from pipeline.llm import LLMInvocationError, LLMParseError
 from server.config import ServerConfig
 from server.models import (
     AnalyzeRequest,
     ApplicationAnalysisResponse,
+    BuildEmbeddingsResponse,
     CaptureRequest,
     CaptureResponse,
+    EmbeddingsStatusResponse,
     RunAbortResponse,
     RunDetailResponse,
     RunListResponse,
@@ -40,7 +45,9 @@ from server.models import (
     RunSelectionItem,
     RunSummary,
     StatusResponse,
+    TaskResponse,
 )
+from server.tasks import create_task, get_task, update_task_status
 
 # ---------------------------------------------------------------------------
 # Module-level state
@@ -460,6 +467,109 @@ async def abort_run(run_id: str) -> RunAbortResponse:
         conn.commit()
 
         return RunAbortResponse(run_id=run_id, status="aborted")
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Background task runners
+# ---------------------------------------------------------------------------
+def _run_build_embeddings(task_id: str) -> None:
+    """Execute build_embeddings in the background and update task status."""
+    conn = _get_db_connection()
+    try:
+        update_task_status(conn, task_id, "running")
+        result = build_embeddings(conn)
+        update_task_status(conn, task_id, "completed", result)
+    except Exception as exc:
+        logger = logging.getLogger("server.embeddings")
+        logger.exception("Background build_embeddings failed for task_id=%s", task_id)
+        try:
+            update_task_status(conn, task_id, "failed", {"error": str(exc)})
+        except Exception:
+            logger.exception("Failed to update task status to failed for task_id=%s", task_id)
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Embedding endpoints
+# ---------------------------------------------------------------------------
+@app.post("/embeddings/build", response_model=BuildEmbeddingsResponse, status_code=202)
+async def embeddings_build(background_tasks: BackgroundTasks) -> BuildEmbeddingsResponse:
+    """Trigger an embedding build as a background task."""
+    conn = _get_db_connection()
+    try:
+        task_id = create_task(conn, "build_embeddings", {})
+    finally:
+        conn.close()
+
+    background_tasks.add_task(_run_build_embeddings, task_id)
+    return BuildEmbeddingsResponse(task_id=task_id, status="pending")
+
+
+@app.get("/embeddings/status", response_model=EmbeddingsStatusResponse)
+async def embeddings_status() -> EmbeddingsStatusResponse:
+    """Return embedding index status: current, stale, missing counts."""
+    conn = _get_db_connection()
+    try:
+        # Get all accepted atoms with text_canonical
+        atoms = conn.execute(
+            "SELECT atom_id, text_canonical FROM atoms WHERE review_status = 'accepted'"
+        ).fetchall()
+        total_atoms = len(atoms)
+
+        # Get existing embeddings keyed by atom_id
+        existing = {}
+        for row in conn.execute(
+            "SELECT atom_id, text_canonical_hash FROM atom_embeddings"
+        ).fetchall():
+            existing[row[0]] = row[1]
+
+        current = 0
+        stale = 0
+        missing = 0
+
+        for atom_id, text_canonical in atoms:
+            text_hash = hashlib.sha256(text_canonical.encode()).hexdigest()
+            if atom_id not in existing:
+                missing += 1
+            elif existing[atom_id] == text_hash:
+                current += 1
+            else:
+                stale += 1
+
+        # Last successful build timestamp
+        row = conn.execute(
+            """SELECT completed_at FROM background_tasks
+                WHERE task_type = 'build_embeddings' AND status = 'completed'
+                ORDER BY completed_at DESC LIMIT 1"""
+        ).fetchone()
+        last_build_at = row[0] if row else None
+
+        return EmbeddingsStatusResponse(
+            total_atoms=total_atoms,
+            current=current,
+            stale=stale,
+            missing=missing,
+            last_build_at=last_build_at,
+        )
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Task polling endpoint
+# ---------------------------------------------------------------------------
+@app.get("/tasks/{task_id}", response_model=TaskResponse)
+async def get_task_status(task_id: str) -> TaskResponse:
+    """Poll a background task by ID."""
+    conn = _get_db_connection()
+    try:
+        task = get_task(conn, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="Task not found")
+        return TaskResponse(**task)
     finally:
         conn.close()
 

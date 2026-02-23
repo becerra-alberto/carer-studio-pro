@@ -123,3 +123,32 @@ class RunDetailResponse(BaseModel):
 class RunAbortResponse(BaseModel):
     run_id: str
     status: str
+
+
+class BuildEmbeddingsResponse(BaseModel):
+    """Response from POST /embeddings/build."""
+
+    task_id: str
+    status: str
+
+
+class EmbeddingsStatusResponse(BaseModel):
+    """Response from GET /embeddings/status."""
+
+    total_atoms: int
+    current: int
+    stale: int
+    missing: int
+    last_build_at: Optional[str] = None
+
+
+class TaskResponse(BaseModel):
+    """Response from GET /tasks/{task_id}."""
+
+    task_id: str
+    task_type: str
+    status: str
+    started_at: Optional[str] = None
+    completed_at: Optional[str] = None
+    result_json: Optional[Any] = None
+    params_json: Optional[Any] = None
