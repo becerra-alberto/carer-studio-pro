@@ -36,6 +36,7 @@ analyze-jd = "pipeline.cli:analyze_jd"
 generate-assets = "pipeline.cli:generate_assets"
 list-runs = "pipeline.cli:list_runs"
 show-run = "pipeline.cli:show_run"
+build-embeddings = "pipeline.cli:build_embeddings_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]
