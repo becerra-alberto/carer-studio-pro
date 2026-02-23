@@ -212,8 +212,8 @@ def analyze_jd(argv: list[str] | None = None) -> None:
 def generate_assets(argv: list[str] | None = None) -> None:
     """Run the full generation pipeline for a captured application.
 
-    Invokes the complete end-to-end generation pipeline (Modules C–F):
-    retrieve atoms → compose resume + cover letter → lint → render PDFs → deliver.
+    Invokes the complete end-to-end generation pipeline (Modules C-F):
+    retrieve atoms -> compose resume + cover letter -> lint -> render PDFs -> deliver.
     On success, prints the delivery directory path to stdout.
     """
     from pathlib import Path
@@ -923,6 +923,61 @@ def pin_prompts_cli(argv: list[str] | None = None) -> None:
         print()
         print(f"Reproduction command:")
         print(f"  {result['reproduction_command']}")
+    finally:
+        conn.close()
+
+
+def build_embeddings_cli(argv: list[str] | None = None) -> None:
+    """Compute semantic embeddings for all accepted atoms.
+
+    Generates 384-dimensional float32 vectors using all-MiniLM-L6-v2.
+    Incremental by default: only embeds atoms whose text_canonical has
+    changed or that have no embedding yet.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="build-embeddings",
+        description="Compute semantic embeddings for all accepted atoms. "
+        "Incremental by default: only processes new or changed atoms.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    parser.add_argument(
+        "--rebuild-all",
+        action="store_true",
+        default=False,
+        help="Regenerate all embeddings regardless of hash state.",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.embeddings import build_embeddings
+
+        summary = build_embeddings(conn, rebuild_all=args.rebuild_all)
+        print(
+            f"Embeddings complete: "
+            f"total: {summary['total_atoms']}, "
+            f"new: {summary['new']}, "
+            f"refreshed: {summary['refreshed']}, "
+            f"skipped: {summary['skipped']}"
+        )
     finally:
         conn.close()
 
