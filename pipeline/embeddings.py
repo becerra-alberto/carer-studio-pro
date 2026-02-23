@@ -73,7 +73,7 @@ def build_embeddings(
     model = EmbeddingModel()
 
     rows = conn.execute(
-        "SELECT atom_id, text_canonical FROM atoms WHERE review_status = 'accepted'"
+        "SELECT atom_id, text_canonical FROM atoms WHERE review_status = 'accepted' AND (retirement_status IS NULL)"
     ).fetchall()
 
     total = len(rows)

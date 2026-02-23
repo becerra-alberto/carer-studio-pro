@@ -80,6 +80,7 @@ def _semantic_candidates(
         FROM atom_embeddings ae
         JOIN atoms a ON ae.atom_id = a.atom_id
         WHERE a.review_status = 'accepted'
+          AND (a.retirement_status IS NULL)
         """
     ).fetchall()
 

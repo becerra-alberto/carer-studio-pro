@@ -448,6 +448,70 @@ class TestExpandCandidates:
         # Confirm different top_k values yield different semantic contributions
         assert sem_count_3 < sem_count_10
 
+    def test_semantic_candidates_excludes_retired(self, temp_db):
+        """AC5: Retired atoms are excluded from _semantic_candidates results."""
+        from pipeline.hybrid_retriever import _semantic_candidates
+
+        query_vec = _random_unit_vector(384, seed=42)
+
+        # Create 5 atoms with embeddings
+        atom_ids = []
+        for i in range(5):
+            aid = _insert_atom(temp_db, text_canonical=f"Atom {i} text for semantic")
+            blend = 0.8 * query_vec + 0.2 * _random_unit_vector(384, seed=900 + i)
+            blend = blend / np.linalg.norm(blend)
+            _insert_embedding(temp_db, aid, blend)
+            atom_ids.append(aid)
+
+        # Retire one atom
+        retired_id = atom_ids[2]
+        temp_db.execute(
+            "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+            (retired_id,),
+        )
+        temp_db.commit()
+
+        result = _semantic_candidates(temp_db, query_vec, top_k=10)
+
+        result_ids = {a.atom_id for a in result}
+        assert retired_id not in result_ids
+        assert len(result) == 4
+
+    def test_expand_candidates_excludes_retired(self, temp_db):
+        """Retired atoms are excluded from expand_candidates results."""
+        query_vec = _random_unit_vector(384, seed=42)
+
+        # Create 5 atoms with embeddings and keyword overlap
+        atom_ids = []
+        for i in range(5):
+            aid = _insert_atom(
+                temp_db,
+                text_canonical=f"Python aws kubernetes expert {i}",
+            )
+            blend = 0.8 * query_vec + 0.2 * _random_unit_vector(384, seed=950 + i)
+            blend = blend / np.linalg.norm(blend)
+            _insert_embedding(temp_db, aid, blend)
+            atom_ids.append(aid)
+
+        # Retire one atom
+        retired_id = atom_ids[1]
+        temp_db.execute(
+            "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+            (retired_id,),
+        )
+        temp_db.commit()
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "pipeline.hybrid_retriever._build_query_embedding",
+            return_value=query_vec,
+        ):
+            result = expand_candidates(temp_db, analysis, top_k=10)
+
+        result_ids = {a.atom_id for a in result}
+        assert retired_id not in result_ids
+
     def test_strength_score_populated(self, temp_db):
         """Atoms from both paths carry strength_score from the atoms table."""
         query_vec = _random_unit_vector(384, seed=42)

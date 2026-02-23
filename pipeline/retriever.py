@@ -211,6 +211,7 @@ def rank_atoms(
                role_id, strength_score
         FROM atoms
         WHERE review_status = 'accepted'
+          AND (retirement_status IS NULL)
         """
     ).fetchall()
 
