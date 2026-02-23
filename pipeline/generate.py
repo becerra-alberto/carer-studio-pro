@@ -49,6 +49,7 @@ from pipeline.llm import load_prompt
 from pipeline.models.analysis import ApplicationAnalysis
 from pipeline.renderer import render_cover_letter_pdf, render_resume_pdf
 from pipeline.hybrid_retriever import constrained_rerank, expand_candidates
+from pipeline.atom_ops import add_atom
 from pipeline.retriever import ScoredAtom, coverage_checklist, rank_atoms
 
 logger = logging.getLogger(__name__)
@@ -291,6 +292,74 @@ def _scored_atoms_to_dicts(atoms: list[ScoredAtom]) -> list[dict[str, Any]]:
         }
         for a in atoms
     ]
+
+
+def _post_run_atom_capture(
+    conn: sqlite3.Connection,
+    coverage: list[Any],
+    *,
+    skip_hitl: bool = False,
+    input_fn: TextIO | None = None,
+    output_fn: TextIO | None = None,
+) -> int:
+    """Prompt user to capture atoms for uncovered must-haves after a run.
+
+    Advisory only — failures do not affect run status.
+
+    Returns the number of atoms created.
+    """
+    if skip_hitl:
+        return 0
+
+    uncovered = [item for item in coverage if not item.covered]
+    if not uncovered:
+        return 0
+
+    out = output_fn or sys.stdout
+    inp = input_fn or sys.stdin
+
+    out.write(
+        f"{len(uncovered)} must-haves were uncovered. "
+        f"Would you like to add atoms for them now? [y/N]\n"
+    )
+    if hasattr(out, "flush"):
+        out.flush()
+
+    line = inp.readline().strip()
+    if line.lower() != "y":
+        return 0
+
+    created = 0
+    try:
+        for item in uncovered:
+            out.write(f"\nMust-have: {item.must_have}\n")
+            out.write(
+                f"Enter atom text for '{item.must_have}' (or press Enter to skip): "
+            )
+            if hasattr(out, "flush"):
+                out.flush()
+
+            text = inp.readline().strip()
+            if not text:
+                continue
+
+            atom_id = add_atom(
+                conn,
+                atom_type="achievement",
+                text=text,
+                context=f"must_have: {item.must_have}",
+            )
+            out.write(f"Created atom {atom_id} (pending review)\n")
+            created += 1
+    except KeyboardInterrupt:
+        pass
+
+    if created > 0:
+        out.write(
+            f"\nAdded {created} atoms. Run review-atoms to accept them.\n"
+        )
+
+    return created
 
 
 # ---------------------------------------------------------------------------
@@ -705,6 +774,20 @@ def run_generation_pipeline(
         conn.commit()
 
         logger.info("Pipeline run %s completed → %s", run_id, delivery_dir)
+
+        # -------------------------------------------------------------------
+        # Post-run: Atom capture prompt (advisory, non-transactional)
+        # -------------------------------------------------------------------
+        try:
+            _post_run_atom_capture(
+                conn,
+                coverage,
+                skip_hitl=skip_hitl,
+                input_fn=input_fn,
+                output_fn=output_fn,
+            )
+        except Exception:  # noqa: BLE001
+            logger.debug("Post-run atom capture prompt failed", exc_info=True)
 
         return {
             "run_id": run_id,
