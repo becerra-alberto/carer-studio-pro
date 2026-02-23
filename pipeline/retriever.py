@@ -47,6 +47,8 @@ class ScoredAtom:
     leadership_score: float = 0.0
     recency_multiplier: float = 0.5
     diversity_penalty: float = 1.0
+    strength_score: float | None = None
+    semantic_similarity_score: float = 0.0
     keywords_covered: list[str] = field(default_factory=list)
 
 
