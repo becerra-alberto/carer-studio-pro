@@ -2,13 +2,21 @@
 
 Composes resume and cover letter JSON from confirmed JD analysis and selected atoms.
 Follows the same claude -p invocation pattern established by the JD analyzer.
+
+Provides:
+  - compose_resume(): Invoke the LLM to draft a schema-validated ResumeJSON.
+  - compose_cover_letter(): Invoke the LLM to draft a schema-validated CoverLetterJSON.
+  - citation_audit(): Verify all atom_ids in composed output are from the selection set.
+  - CitationAuditResult: Structured result of the citation audit.
+  - CompositionError: Exception raised when composition or citation audit fails.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Any, Union
 
 from pydantic import ValidationError
 
@@ -49,6 +57,72 @@ class CompositionError(Exception):
         self.prompt_version = prompt_version
         self.original_errors = original_errors or []
         self.repair_errors = repair_errors or []
+
+
+@dataclass
+class CitationAuditResult:
+    """Result of a citation audit against the run selection set.
+
+    Attributes:
+        passed: True if all cited atom_ids are in the selection set.
+        cited_ids: All atom_ids found in the composition output.
+        uncited_selection_ids: Atoms in the selection that were never referenced.
+        outside_ids: Atom_ids referenced but NOT in the selection set.
+        violations: Human-readable description of each outside-id violation.
+    """
+
+    passed: bool
+    cited_ids: set[str] = field(default_factory=set)
+    uncited_selection_ids: set[str] = field(default_factory=set)
+    outside_ids: set[str] = field(default_factory=set)
+    violations: list[str] = field(default_factory=list)
+
+
+def citation_audit(
+    output: Union[ResumeJSON, CoverLetterJSON],
+    selection_atom_ids: set[str],
+) -> CitationAuditResult:
+    """Verify all atom_ids in composed output belong to the selection set.
+
+    Traverses the Pydantic model tree to collect every atom_id referenced,
+    then computes set differences against ``selection_atom_ids``.
+
+    Args:
+        output: A validated ``ResumeJSON`` or ``CoverLetterJSON`` instance.
+        selection_atom_ids: Set of atom_ids from ``run_selection`` for this run.
+
+    Returns:
+        ``CitationAuditResult`` with pass/fail status and set membership details.
+    """
+    cited: set[str] = set()
+
+    if isinstance(output, ResumeJSON):
+        cited.update(output.summary.atom_ids)
+        for experience in output.experiences:
+            for bullet in experience.bullets:
+                cited.update(bullet.atom_ids)
+        cited.update(output.skills.atom_ids)
+    elif isinstance(output, CoverLetterJSON):
+        cited.update(output.opening.atom_ids)
+        for paragraph in output.body_paragraphs:
+            cited.update(paragraph.atom_ids)
+        cited.update(output.closing.atom_ids)
+
+    outside = cited - selection_atom_ids
+    uncited = selection_atom_ids - cited
+
+    violations: list[str] = [
+        f"Atom '{atom_id}' is referenced in the output but is not in the selection set."
+        for atom_id in sorted(outside)
+    ]
+
+    return CitationAuditResult(
+        passed=len(outside) == 0,
+        cited_ids=cited,
+        uncited_selection_ids=uncited,
+        outside_ids=outside,
+        violations=violations,
+    )
 
 
 def repair_composition(
@@ -115,21 +189,113 @@ def _must_haves_error_structured() -> list[dict]:
     ]
 
 
+def _citation_errors(audit: CitationAuditResult) -> list[dict]:
+    """Convert a failed citation audit result to structured error dicts."""
+    return [
+        {
+            "location": "citation_audit",
+            "error_type": "citation_outside",
+            "message": v,
+        }
+        for v in audit.violations
+    ]
+
+
+def _resume_business_errors(
+    resume: ResumeJSON,
+    distinct_role_count: int,
+) -> list[dict]:
+    """Check business rules that Pydantic models don't cover."""
+    errors: list[dict] = []
+    if len(resume.experiences) < distinct_role_count:
+        errors.append(
+            {
+                "location": "experiences",
+                "error_type": "insufficient_experiences",
+                "message": (
+                    f"Resume has {len(resume.experiences)} experience entries"
+                    f" but {distinct_role_count} distinct roles expected"
+                ),
+            }
+        )
+    if not resume.skills.categories:
+        errors.append(
+            {
+                "location": "skills.categories",
+                "error_type": "empty_skill_categories",
+                "message": "Resume skills section has no categories",
+            }
+        )
+    return errors
+
+
+def _validate_resume(
+    raw: dict[str, Any],
+    selection_ids: set[str],
+    distinct_role_count: int,
+) -> tuple[ResumeJSON | None, list[dict] | None]:
+    """Validate a resume dict through Pydantic, business rules, and citation audit.
+
+    Returns (resume, None) on success, or (None, errors) on failure.
+    """
+    try:
+        resume = ResumeJSON.model_validate(raw)
+    except ValidationError as exc:
+        return None, _pydantic_errors_to_structured(exc)
+
+    biz = _resume_business_errors(resume, distinct_role_count)
+    if biz:
+        return None, biz
+
+    audit = citation_audit(resume, selection_ids)
+    if not audit.passed:
+        return None, _citation_errors(audit)
+
+    return resume, None
+
+
+def _validate_cover_letter(
+    raw: dict[str, Any],
+    selection_ids: set[str],
+    must_haves: list[str],
+) -> tuple[CoverLetterJSON | None, list[dict] | None]:
+    """Validate a cover letter dict through Pydantic, must-haves, and citation audit.
+
+    Returns (cover_letter, None) on success, or (None, errors) on failure.
+    """
+    try:
+        cover_letter = CoverLetterJSON.model_validate(raw)
+    except ValidationError as exc:
+        return None, _pydantic_errors_to_structured(exc)
+
+    if must_haves and not _any_must_have_addressed(cover_letter, must_haves):
+        return None, _must_haves_error_structured()
+
+    audit = citation_audit(cover_letter, selection_ids)
+    if not audit.passed:
+        return None, _citation_errors(audit)
+
+    return cover_letter, None
+
+
 def compose_resume(
     analysis: dict[str, Any],
     atoms: list[dict[str, Any]],
     *,
+    distinct_role_count: int = 1,
     claude_cli: str | None = None,
 ) -> ResumeJSON:
     """Compose a schema-validated resume JSON from confirmed JD analysis and atoms.
 
-    Includes a single-pass repair loop: if the initial LLM output fails validation,
-    repair_composition() is called exactly once. If the repaired output also fails,
-    CompositionError is raised with both original_errors and repair_errors populated.
+    Includes a single-pass repair loop: if the initial LLM output fails Pydantic
+    validation, business rules, or citation audit, repair_composition() is called
+    exactly once. If the repaired output also fails, CompositionError is raised
+    with both original_errors and repair_errors populated.
 
     Args:
         analysis: Confirmed application_analysis dict.
         atoms: Selected atom dicts with atom_id, text_canonical, atom_type, etc.
+        distinct_role_count: Number of distinct roles represented in the atom set.
         claude_cli: Optional path to the claude CLI binary (for testing).
 
     Returns:
@@ -141,6 +307,7 @@ def compose_resume(
         LLMParseError: If the LLM output cannot be parsed as valid JSON.
     """
     _, _, prompt_hash = load_prompt(RESUME_COMPOSER_PROMPT)
+    selection_ids = {a["atom_id"] for a in atoms if "atom_id" in a}
 
     logger.info(
         "Invoking resume composer: company=%s",
@@ -157,17 +324,17 @@ def compose_resume(
     )
 
     # --- Validate initial output ---
-    original_errors: list[dict] | None = None
-    try:
-        resume = ResumeJSON.model_validate(raw_result)
+    resume, original_errors = _validate_resume(
+        raw_result, selection_ids, distinct_role_count
+    )
+    if resume is not None:
         logger.info("Resume composition complete")
         return resume
-    except ValidationError as exc:
-        original_errors = _pydantic_errors_to_structured(exc)
-        logger.warning(
-            "Resume composition validation failed (%d errors); attempting repair",
-            len(original_errors),
-        )
+
+    logger.warning(
+        "Resume composition validation failed (%d errors); attempting repair",
+        len(original_errors),
+    )
 
     # --- Single repair attempt ---
     repaired_result = repair_composition(
@@ -177,20 +344,21 @@ def compose_resume(
         claude_cli=claude_cli,
     )
 
-    try:
-        resume = ResumeJSON.model_validate(repaired_result)
+    resume, repair_errors = _validate_resume(
+        repaired_result, selection_ids, distinct_role_count
+    )
+    if resume is not None:
         logger.info("Resume composition repair succeeded")
         return resume
-    except ValidationError as exc:
-        repair_errors = _pydantic_errors_to_structured(exc)
-        raise CompositionError(
-            f"Resume composition failed after repair attempt: {exc}",
-            raw_output=json.dumps(repaired_result),
-            errors=repair_errors,
-            prompt_version=prompt_hash,
-            original_errors=original_errors,
-            repair_errors=repair_errors,
-        ) from exc
+
+    raise CompositionError(
+        f"Resume composition failed after repair attempt: {repair_errors}",
+        raw_output=json.dumps(repaired_result),
+        errors=repair_errors,
+        prompt_version=prompt_hash,
+        original_errors=original_errors,
+        repair_errors=repair_errors,
+    )
 
 
 def compose_cover_letter(
@@ -201,10 +369,10 @@ def compose_cover_letter(
 ) -> CoverLetterJSON:
     """Compose a schema-validated cover letter JSON from confirmed JD analysis and atoms.
 
-    Includes a single-pass repair loop: if the initial LLM output fails validation
-    or the must-haves check, repair_composition() is called exactly once. If the
-    repaired output also fails, CompositionError is raised with both original_errors
-    and repair_errors populated.
+    Includes a single-pass repair loop: if the initial LLM output fails validation,
+    must-haves check, or citation audit, repair_composition() is called exactly once.
+    If the repaired output also fails, CompositionError is raised with both
+    original_errors and repair_errors populated.
 
     Args:
         analysis: Confirmed application_analysis dict. Must contain 'must_haves' list
@@ -216,12 +384,14 @@ def compose_cover_letter(
         Validated CoverLetterJSON Pydantic model instance.
 
     Raises:
-        CompositionError: If LLM output fails Pydantic validation or the must-haves
-                          cross-reference check fails after repair attempt.
+        CompositionError: If LLM output fails Pydantic validation, the must-haves
+                          cross-reference check, or citation audit after repair attempt.
         LLMInvocationError: If the claude -p subprocess exits with a non-zero code.
         LLMParseError: If the LLM output cannot be parsed as valid JSON.
     """
     _, _, prompt_hash = load_prompt(COVER_LETTER_COMPOSER_PROMPT)
+    selection_ids = {a["atom_id"] for a in atoms if "atom_id" in a}
+    must_haves = analysis.get("must_haves", [])
 
     logger.info(
         "Invoking cover letter composer: company=%s",
@@ -238,25 +408,17 @@ def compose_cover_letter(
     )
 
     # --- Validate initial output ---
-    original_errors: list[dict] | None = None
+    cover_letter, original_errors = _validate_cover_letter(
+        raw_result, selection_ids, must_haves
+    )
+    if cover_letter is not None:
+        logger.info("Cover letter composition complete")
+        return cover_letter
 
-    try:
-        cover_letter = CoverLetterJSON.model_validate(raw_result)
-    except ValidationError as exc:
-        original_errors = _pydantic_errors_to_structured(exc)
-        logger.warning(
-            "Cover letter Pydantic validation failed (%d errors); attempting repair",
-            len(original_errors),
-        )
-    else:
-        # Pydantic passed; check must-haves
-        must_haves = analysis.get("must_haves", [])
-        if must_haves and not _any_must_have_addressed(cover_letter, must_haves):
-            original_errors = _must_haves_error_structured()
-            logger.warning("Cover letter must-haves check failed; attempting repair")
-        else:
-            logger.info("Cover letter composition complete")
-            return cover_letter
+    logger.warning(
+        "Cover letter composition validation failed (%d errors); attempting repair",
+        len(original_errors),
+    )
 
     # --- Single repair attempt ---
     repaired_result = repair_composition(
@@ -266,38 +428,21 @@ def compose_cover_letter(
         claude_cli=claude_cli,
     )
 
-    # Re-validate repaired output
-    repair_errors: list[dict] = []
+    cover_letter, repair_errors = _validate_cover_letter(
+        repaired_result, selection_ids, must_haves
+    )
+    if cover_letter is not None:
+        logger.info("Cover letter composition repair succeeded")
+        return cover_letter
 
-    try:
-        cover_letter = CoverLetterJSON.model_validate(repaired_result)
-    except ValidationError as exc:
-        repair_errors = _pydantic_errors_to_structured(exc)
-        raise CompositionError(
-            f"Cover letter composition failed after repair attempt: {exc}",
-            raw_output=json.dumps(repaired_result),
-            errors=repair_errors,
-            prompt_version=prompt_hash,
-            original_errors=original_errors,
-            repair_errors=repair_errors,
-        ) from exc
-
-    # Must-haves check on repaired output
-    must_haves = analysis.get("must_haves", [])
-    if must_haves and not _any_must_have_addressed(cover_letter, must_haves):
-        repair_errors = _must_haves_error_structured()
-        raise CompositionError(
-            "Cover letter composition failed after repair attempt: "
-            f"no must_haves_addressed entry in any body paragraph matched any of: {must_haves}",
-            raw_output=json.dumps(repaired_result),
-            errors=repair_errors,
-            prompt_version=prompt_hash,
-            original_errors=original_errors,
-            repair_errors=repair_errors,
-        )
-
-    logger.info("Cover letter composition repair succeeded")
-    return cover_letter
+    raise CompositionError(
+        f"Cover letter composition failed after repair attempt: {repair_errors}",
+        raw_output=json.dumps(repaired_result),
+        errors=repair_errors,
+        prompt_version=prompt_hash,
+        original_errors=original_errors,
+        repair_errors=repair_errors,
+    )
 
 
 def _any_must_have_addressed(
