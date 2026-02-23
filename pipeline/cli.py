@@ -982,6 +982,91 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def search_cli(argv: list[str] | None = None) -> None:
+    """Search application history by company, role, status, date range, or atom."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+    from pipeline.search import VALID_STATUSES
+
+    parser = argparse.ArgumentParser(
+        prog="search",
+        description="Search application history by company, role, status, "
+        "date range, or atom used.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--company",
+        default=None,
+        help="Filter by company name (case-insensitive substring match).",
+    )
+    parser.add_argument(
+        "--role",
+        default=None,
+        help="Filter by job title (case-insensitive substring match).",
+    )
+    parser.add_argument(
+        "--status",
+        default=None,
+        choices=sorted(VALID_STATUSES),
+        help="Filter by application status.",
+    )
+    parser.add_argument(
+        "--since",
+        default=None,
+        help="Filter applications captured on or after this date (YYYY-MM-DD).",
+    )
+    parser.add_argument(
+        "--until",
+        default=None,
+        help="Filter applications captured on or before this date (YYYY-MM-DD).",
+    )
+    parser.add_argument(
+        "--atom",
+        default=None,
+        help="Filter by atom ID (find applications whose runs selected this atom).",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=50,
+        help="Maximum number of results (default: 50).",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.search import format_search_results, search_applications
+
+        results = search_applications(
+            conn,
+            company=args.company,
+            role=args.role,
+            status=args.status,
+            since=args.since,
+            until=args.until,
+            atom_id=args.atom,
+            limit=args.limit,
+        )
+        print(format_search_results(results))
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
