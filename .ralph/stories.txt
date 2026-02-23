@@ -1,34 +1,46 @@
-# Source: tasks/prd-phase3-retrieval-regression.md
+# Source: tasks/prd-phase4-speed-intelligence.md
 # Generated: 2026-02-23T00:00:00Z
-# Stories: 8.1, 8.2, 8.3, 8.4, 9.1, 9.2, 9.3, 10.1, 10.2, 11.1, 11.2, 11.3, 11.4, 12.1, 12.2, 12.3, 12.4
+# Stories: 13.1, 13.2, 13.3, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 16.1, 16.2, 16.3, 16.4, 16.5, 17.1, 17.2, 17.3, 17.4, 18.1, 18.2, 18.3, 18.4
 
-# Ralph Story Queue — Phase 3: Embedding Index, Hybrid Retrieval & Regression Harness
+# Ralph Story Queue — Phase 4: Speed, Intelligence, Health & Feedback
 # Format: ID | Title
 
-# [batch:1] — migrations, golden fixture restructure (foundation, no code dependencies)
-8.1 | Migration 007: atom_embeddings Table
-8.2 | Migration 008: jd_embedding Column on application_analysis
-10.1 | Restructure Golden Fixtures into Per-Fixture Subdirectories
-10.2 | Migrations 009-010: background_tasks and regression tables
+# [batch:1] — migrations & schema extensions (foundation, no code dependencies)
+13.1 | Expand applications.status CHECK + application_status_history Table
+13.2 | Atom Retirement Column + Retriever Exclusion
+13.3 | Content Hash Cache Table + Application Feedback Table + Config Settings
 
-# [batch:2] — embedding model, build pipeline, hybrid retrieval core
-8.3 | Embedding Model Wrapper and Build Pipeline
-8.4 | build_embeddings CLI and JD Query Embedding
-9.1 | Hybrid Retrieval Stage 1 Candidate Expansion
-9.2 | Deterministic Constrained Reranker
+# [batch:2] — Module I (speed), Module J (dashboard/analytics), Module K (atom health/ops)
+14.1 | Parallel Resume + Cover Letter Composition
+14.2 | Async analyze_jd via subprocess.Popen
+14.3 | Content-Hash Caching for Analysis LLM Calls
+14.4 | Warm Embedding Index — Session-Persistent Model Loading
+14.5 | Streamlined HITL Gate UX — Enter = Confirm Default
+15.1 | Status Dashboard CLI Command
+15.2 | update-status CLI + Status History Tracking
+15.3 | Company History + Atom Usage Analytics
+15.4 | Role Archetype + Seniority Analytics
+15.6 | Search/Filter CLI Command
+16.1 | Atom Health CLI Command
+16.2 | add-atom CLI — Manual Atom Capture
+16.3 | edit-atom CLI — $EDITOR-based Editing
+16.4 | retire-atom CLI + Retriever Verification
 
-# [batch:3] — pipeline integration, regression runner, server infrastructure
-# NOTE: 11.1 depends on 9.3 (intra-batch dependency); Ralph must sequence 9.3 before 11.1
-9.3 | Wire Hybrid Retriever into Generate Pipeline and Update HITL Gate B
-11.1 | Regression Runner Mock Mode
-11.2 | Regression CLI Commands
-12.1 | Background Task Infrastructure and Embedding Server Endpoints
+# [batch:2b] — batch:2 stories with intra-batch dependencies
+# NOTE: 15.5 depends on 15.3 + 15.4; 15.7 depends on 16.1; 16.5 depends on 16.2 + 14.1
+15.5 | Lint Score Trends + insights CLI Command
+15.7 | Pre-Application Checklist Integrated into generate_assets()
+16.5 | Post-Run Atom Capture Prompt + Module K Tests
+14.6 | Module I Tests
 
-# [batch:4] — regression features and regression server endpoints
-11.3 | Regression Diff and Prompt Version Pinning
-11.4 | Regression Runner Live Mode
-12.2 | Regression Server Endpoints
+# [batch:3] — Module L (feedback loop, depends on Module J status tracking)
+17.1 | Application Outcome Recording + Feedback Capture
+17.2 | Low-Traction Pattern Detection in Insights
+17.3 | Cross-Run Diff for Real Applications
+17.4 | Module L Tests
 
-# [batch:5] — e2e tests and CI integration test
-12.3 | E2E Tests for Phase 3 Server Endpoints
-12.4 | Regression Integration Test (CI-Ready)
+# [batch:4] — server endpoints, e2e tests, finalization
+18.1 | Server Endpoints for Module J
+18.2 | Server Endpoints for Module K
+18.3 | Playwright E2E Tests for Phase 4 Endpoints
+18.4 | CLAUDE.md Update + Phase Finalization
