@@ -75,7 +75,7 @@ def display_analysis(
 
         choice = line.strip().lower()
 
-        if choice in ("c", "confirm"):
+        if choice in ("", "c", "confirm"):
             _confirm(conn, application_id)
             return HITLResult.CONFIRMED
 
@@ -88,7 +88,7 @@ def display_analysis(
             # After any edit attempt, loop back to re-display
 
         else:
-            out.write(f"Invalid choice {choice!r}. Enter C to confirm, E to edit, or A to abort.\n")
+            out.write(f"Invalid choice {choice!r}. Press Enter to confirm, E to edit, or A to abort.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +142,7 @@ def _render(analysis: dict[str, Any], application: dict[str, Any], out: TextIO) 
     lines.append("")
 
     out.write("\n".join(lines) + "\n")
-    out.write("[C]onfirm  [E]dit  [A]bort > ")
+    out.write("[Enter=Confirm]  [E]dit  [A]bort > ")
     if hasattr(out, "flush"):
         out.flush()
 
@@ -334,7 +334,7 @@ def display_generation_review(
             _preview_html(resume_json, out)
             # Loop back to re-display the prompt
 
-        elif choice == "r":
+        elif choice in ("", "r"):
             if not lint_result.pass_:
                 _log_override(conn, run_id, lint_result.failures)
             return "render"
@@ -345,7 +345,7 @@ def display_generation_review(
 
         else:
             out.write(
-                f"Invalid choice {choice!r}. Enter P to preview, R to render, or A to abort.\n"
+                f"Invalid choice {choice!r}. Press Enter to render, P to preview, or A to abort.\n"
             )
 
 
@@ -424,7 +424,7 @@ def _render_gate_c(
     lines.append("")
 
     out.write("\n".join(lines) + "\n")
-    out.write("[P]review HTML  [R]ender and save  [A]bort > ")
+    out.write("[Enter=Render]  [P]review HTML  [A]bort > ")
     if hasattr(out, "flush"):
         out.flush()
 
