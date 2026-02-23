@@ -22,7 +22,7 @@ from typing import Any
 from pipeline.config import Settings
 from pipeline.db.migrator import get_connection, run_migrations
 from pipeline.linter import lint_outputs
-from pipeline.llm import load_prompt
+from pipeline.llm import LLMInvocationError, LLMParseError, load_prompt
 from pipeline.models.analysis import ApplicationAnalysis
 from pipeline.retriever import ScoredAtom, coverage_checklist, rank_atoms
 
@@ -120,6 +120,8 @@ def _seed_temp_db(
     db_path: str,
     fixture: dict[str, Any],
     application_id: str,
+    *,
+    seed_analysis: bool = True,
 ) -> None:
     """Seed a temporary database with fixture data."""
     conn = get_connection(db_path)
@@ -186,32 +188,33 @@ def _seed_temp_db(
                 ),
             )
 
-        # Insert application_analysis
-        analysis = expected_analysis.copy()
-        analysis["application_id"] = application_id
-        conn.execute(
-            """INSERT INTO application_analysis
-               (application_id, role_archetype, seniority_level, status,
-                rubric, must_haves, nice_to_haves, keywords,
-                company_context, role_summary, analysis_version,
-                created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                application_id,
-                analysis.get("role_archetype", "other"),
-                analysis.get("seniority_level", "mid"),
-                "confirmed",
-                json.dumps(analysis.get("rubric", {})),
-                json.dumps(analysis.get("must_haves", [])),
-                json.dumps(analysis.get("nice_to_haves", [])),
-                json.dumps(analysis.get("keywords", [])),
-                analysis.get("company_context", ""),
-                analysis.get("role_summary", ""),
-                "regression-fixture",
-                now,
-                now,
-            ),
-        )
+        # Insert application_analysis (skipped in live mode so analyze_jd can create fresh)
+        if seed_analysis:
+            analysis = expected_analysis.copy()
+            analysis["application_id"] = application_id
+            conn.execute(
+                """INSERT INTO application_analysis
+                   (application_id, role_archetype, seniority_level, status,
+                    rubric, must_haves, nice_to_haves, keywords,
+                    company_context, role_summary, analysis_version,
+                    created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    application_id,
+                    analysis.get("role_archetype", "other"),
+                    analysis.get("seniority_level", "mid"),
+                    "confirmed",
+                    json.dumps(analysis.get("rubric", {})),
+                    json.dumps(analysis.get("must_haves", [])),
+                    json.dumps(analysis.get("nice_to_haves", [])),
+                    json.dumps(analysis.get("keywords", [])),
+                    analysis.get("company_context", ""),
+                    analysis.get("role_summary", ""),
+                    "regression-fixture",
+                    now,
+                    now,
+                ),
+            )
 
         conn.commit()
     finally:
@@ -385,6 +388,47 @@ def _get_prompt_versions() -> dict[str, str]:
     return versions
 
 
+def _scored_atoms_to_dicts(atoms: list[ScoredAtom]) -> list[dict[str, Any]]:
+    """Convert ScoredAtom dataclass instances to dicts for composer functions."""
+    return [
+        {
+            "atom_id": a.atom_id,
+            "atom_type": a.atom_type,
+            "text_canonical": a.text_canonical,
+            "role_id": a.role_id,
+            "domain_tags": a.domain_tags,
+            "tool_tags": a.tool_tags,
+            "strength_score": a.strength_score,
+        }
+        for a in atoms
+    ]
+
+
+def _fail_result(
+    fixture_name: str,
+    error: Exception,
+    *,
+    analysis_status: str = "fail",
+    selection_status: str = "fail",
+    lint_status: str = "fail",
+    analysis_diffs: dict[str, Any] | None = None,
+    selection_diffs: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a fail result dict for a fixture that encountered an error."""
+    error_info = {"error": str(error), "error_type": type(error).__name__}
+    return {
+        "fixture_name": fixture_name,
+        "analysis_status": analysis_status,
+        "selection_status": selection_status,
+        "lint_status": lint_status,
+        "overall_status": "fail",
+        "analysis_diffs": analysis_diffs if analysis_diffs is not None else error_info,
+        "selection_diffs": selection_diffs if selection_diffs is not None else {},
+        "lint_scores": {},
+        "lint_threshold_results": {},
+    }
+
+
 def _run_fixture(
     fixture_dir: Path,
     *,
@@ -410,28 +454,56 @@ def _run_fixture(
         # Apply migrations
         run_migrations(db_path=tmp_db_path)
 
-        # Seed temp DB
-        _seed_temp_db(tmp_db_path, fixture, application_id)
+        # Seed temp DB (skip analysis when live so analyze_jd can create fresh)
+        _seed_temp_db(
+            tmp_db_path, fixture, application_id, seed_analysis=not live
+        )
 
         conn = get_connection(tmp_db_path)
         try:
-            # Step 4: Analysis comparison (mock mode uses expected as actual)
             expected_analysis = fixture["expected_analysis"]
-            analysis_dict = expected_analysis.copy()
-            analysis_dict["application_id"] = application_id
 
-            analysis_status, analysis_diffs = _compare_analysis(
-                expected_analysis, analysis_dict, application_id
-            )
+            # Step 4: Analysis
+            if live:
+                try:
+                    from pipeline.analyzer import analyze_jd
 
-            # Step 5: Retrieval + reranking
-            # Check if atom_embeddings table has any rows
+                    live_analysis = analyze_jd(
+                        conn, application_id, skip_hitl=True
+                    )
+                    analysis_dict = live_analysis.copy()
+
+                    # Compare live output against golden expected
+                    analysis_status, analysis_diffs = _compare_analysis(
+                        expected_analysis, analysis_dict, application_id
+                    )
+
+                    # Confirm the analysis for downstream retrieval
+                    conn.execute(
+                        "UPDATE application_analysis SET status = 'confirmed' "
+                        "WHERE application_id = ?",
+                        (application_id,),
+                    )
+                    conn.commit()
+                except (LLMInvocationError, LLMParseError, Exception) as exc:
+                    logger.warning(
+                        "Live analysis failed for %s: %s", fixture_name, exc
+                    )
+                    return _fail_result(fixture_name, exc)
+            else:
+                # Mock mode: use expected analysis as actual
+                analysis_dict = expected_analysis.copy()
+                analysis_dict["application_id"] = application_id
+                analysis_status, analysis_diffs = _compare_analysis(
+                    expected_analysis, analysis_dict, application_id
+                )
+
+            # Step 5: Retrieval + reranking (identical for both modes)
             embedding_count = conn.execute(
                 "SELECT COUNT(*) FROM atom_embeddings"
             ).fetchone()[0]
 
             if embedding_count > 0:
-                # Hybrid path
                 from pipeline.hybrid_retriever import expand_candidates
 
                 try:
@@ -442,13 +514,11 @@ def _run_fixture(
                         expanded, analysis_dict, n_select=RESUME_ATOM_COUNT
                     )
                 except ImportError:
-                    # constrained_rerank not yet implemented
                     expanded = expand_candidates(conn, analysis_dict)
                     ranked = sorted(
                         expanded, key=lambda a: a.final_score, reverse=True
                     )[:RESUME_ATOM_COUNT]
             else:
-                # Keyword-only path
                 all_ranked = rank_atoms(conn, analysis_dict)
                 ranked = all_ranked[:RESUME_ATOM_COUNT]
 
@@ -456,20 +526,61 @@ def _run_fixture(
 
             # Compare against expected selection
             expected_selection = fixture["expected_selection"]
-            expected_atom_ids = expected_selection["ranked_atom_ids"][:RESUME_ATOM_COUNT]
+            expected_atom_ids = expected_selection["ranked_atom_ids"][
+                :RESUME_ATOM_COUNT
+            ]
 
             selection_status, selection_diffs = _compare_selection(
                 expected_atom_ids, actual_atom_ids
             )
 
-            # Step 6 & 7: Composition + linting (mock mode)
-            if not live:
+            # Step 6: Composition
+            if live:
+                try:
+                    from pipeline.composer import (
+                        CompositionError,
+                        compose_cover_letter,
+                        compose_resume,
+                    )
+
+                    atom_dicts = _scored_atoms_to_dicts(ranked)
+                    role_ids = {a.role_id for a in ranked if a.role_id}
+                    distinct_role_count = max(1, len(role_ids))
+
+                    resume_obj = compose_resume(
+                        analysis_dict,
+                        atom_dicts,
+                        distinct_role_count=distinct_role_count,
+                    )
+                    cover_letter_obj = compose_cover_letter(
+                        analysis_dict, atom_dicts
+                    )
+
+                    resume_dict = resume_obj.model_dump()
+                    cover_letter_dict = cover_letter_obj.model_dump()
+                except (
+                    LLMInvocationError,
+                    LLMParseError,
+                    CompositionError,
+                    Exception,
+                ) as exc:
+                    logger.warning(
+                        "Live composition failed for %s: %s", fixture_name, exc
+                    )
+                    return _fail_result(
+                        fixture_name,
+                        exc,
+                        analysis_status=analysis_status,
+                        selection_status=selection_status,
+                        analysis_diffs=analysis_diffs,
+                        selection_diffs=selection_diffs,
+                    )
+            else:
+                # Mock mode: use fixture composition responses
                 resume_dict = fixture.get("mock_resume", {})
                 cover_letter_dict = fixture.get("mock_cover_letter", {})
-            else:
-                raise NotImplementedError("Live mode not yet supported")
 
-            # Construct ApplicationAnalysis model for linter
+            # Step 7: Linting (identical for both modes)
             analysis_model = ApplicationAnalysis.model_validate(analysis_dict)
 
             settings = Settings()
@@ -480,17 +591,15 @@ def _run_fixture(
             # Check thresholds
             thresholds = fixture["thresholds"]
 
-            # Check must-haves coverage
             must_haves = analysis_dict.get("must_haves", [])
             coverage = coverage_checklist(must_haves, ranked)
             covered_count = sum(1 for c in coverage if c.covered)
             required_mh = thresholds.get("required_must_haves_covered", 0)
 
-            lint_status, lint_scores, lint_threshold_results = _check_lint_thresholds(
-                lint_result, thresholds, ranked
+            lint_status, lint_scores, lint_threshold_results = (
+                _check_lint_thresholds(lint_result, thresholds, ranked)
             )
 
-            # Override must_haves check in threshold results
             mh_pass = covered_count >= required_mh
             lint_threshold_results["must_haves_covered"] = {
                 "actual": covered_count,

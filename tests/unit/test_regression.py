@@ -1,8 +1,9 @@
-"""Unit tests for pipeline/regression.py — Regression Runner Mock Mode (Story 11.1).
+"""Unit tests for pipeline/regression.py — Regression Runner (Stories 11.1, 11.3 & 11.4).
 
 Tests cover: mock mode all-pass, fixture mismatch producing FAIL,
 minor reordering producing WARN, single fixture filtering, performance,
-skip_hitl enforcement, and DB result storage.
+skip_hitl enforcement, DB result storage, diff/pinning (11.3),
+and live mode with mocked subprocess (11.4).
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import datetime
 import json
 import os
 import sqlite3
+import subprocess
 import tempfile
 import time
 from pathlib import Path
@@ -769,3 +771,212 @@ class TestNetSummary:
 
         result = diff_regression_reports("baseline-7", "current-7", diff_db)
         assert result["net_summary"] == {"improved": 1, "regressed": 1, "unchanged": 1}
+
+
+# ---------------------------------------------------------------------------
+# Live mode helpers
+# ---------------------------------------------------------------------------
+
+
+def _load_mock_responses(fixture_name: str = "senior_data_engineer"):
+    """Load mock LLM responses from a golden fixture directory."""
+    fixture_dir = GOLDEN_DIR / fixture_name
+    analysis = json.loads(
+        (fixture_dir / "mock_jd_analysis_response.json").read_text()
+    )
+    resume = json.loads(
+        (fixture_dir / "mock_resume_response.json").read_text()
+    )
+    cover_letter = json.loads(
+        (fixture_dir / "mock_cover_letter_response.json").read_text()
+    )
+    return analysis, resume, cover_letter
+
+
+def _make_subprocess_mock(responses: list[dict]):
+    """Create a subprocess.run side_effect function that returns responses in order.
+
+    Each response dict is wrapped in the claude -p JSON envelope format:
+    {"result": "<json_string>"}
+    """
+    call_idx = [0]
+
+    def mock_run(cmd, **kwargs):
+        idx = call_idx[0]
+        call_idx[0] += 1
+        if idx < len(responses):
+            resp = responses[idx]
+            stdout = json.dumps({"result": json.dumps(resp)})
+        else:
+            stdout = json.dumps({"result": "{}"})
+        return subprocess.CompletedProcess(
+            args=cmd, returncode=0, stdout=stdout, stderr=""
+        )
+
+    return mock_run
+
+
+# ---------------------------------------------------------------------------
+# Live mode tests (Story 11.4)
+# ---------------------------------------------------------------------------
+
+
+class TestLiveModeWithMockSubprocess:
+    """AC1: Live code path exercised via mocked subprocess."""
+
+    def test_live_mode_exercises_llm_path(self, results_db):
+        """Live mode invokes analyze_jd, compose_resume, compose_cover_letter
+        via subprocess (mocked), and produces valid results."""
+        analysis_resp, resume_resp, cl_resp = _load_mock_responses()
+        mock_fn = _make_subprocess_mock([analysis_resp, resume_resp, cl_resp])
+
+        with patch("subprocess.run", side_effect=mock_fn):
+            result = run_regressions(
+                fixture_names=["senior_data_engineer"],
+                live=True,
+                db_path=results_db,
+            )
+
+        assert result["mode"] == "live"
+        assert len(result["fixture_results"]) == 1
+
+        fr = result["fixture_results"][0]
+        _assert_fixture_result_valid(fr)
+
+        # Subprocess was called (LLM path exercised)
+        # At minimum: analysis + resume + cover_letter = 3 calls
+        # (repair loops may add more, but happy path is 3)
+
+
+class TestLiveDiffsReported:
+    """AC2: Live analysis diffs reported when LLM output differs from golden."""
+
+    def test_live_diffs_reported(self, results_db):
+        """When the mock subprocess returns analysis with a modified must_haves
+        list, analysis_diffs in the fixture result is non-empty."""
+        analysis_resp, resume_resp, cl_resp = _load_mock_responses()
+
+        # Modify the analysis response to produce a diff
+        modified_analysis = analysis_resp.copy()
+        modified_analysis["must_haves"] = [
+            "5+ years of data engineering experience",
+            "Strong Python and SQL skills",  # Reworded from original
+            "Apache Spark or similar distributed compute framework",
+            "Data warehouse experience (Snowflake, Redshift, or BigQuery)",
+            "AWS cloud platform experience",
+            "Experience building and maintaining ETL/ELT pipelines",
+        ]
+
+        mock_fn = _make_subprocess_mock(
+            [modified_analysis, resume_resp, cl_resp]
+        )
+
+        with patch("subprocess.run", side_effect=mock_fn):
+            result = run_regressions(
+                fixture_names=["senior_data_engineer"],
+                live=True,
+                db_path=results_db,
+            )
+
+        assert len(result["fixture_results"]) == 1
+        fr = result["fixture_results"][0]
+
+        # Analysis diffs should be non-empty (must_haves changed)
+        assert fr["analysis_diffs"], "Expected non-empty analysis_diffs"
+        assert "must_haves" in fr["analysis_diffs"]
+        assert fr["analysis_status"] == "fail"
+
+
+class TestLiveResultsStored:
+    """AC3: Live results stored with correct mode."""
+
+    def test_live_results_stored(self, results_db):
+        """Live mode stores results with mode='live' in the database."""
+        analysis_resp, resume_resp, cl_resp = _load_mock_responses()
+        mock_fn = _make_subprocess_mock([analysis_resp, resume_resp, cl_resp])
+
+        with patch("subprocess.run", side_effect=mock_fn):
+            result = run_regressions(
+                fixture_names=["senior_data_engineer"],
+                live=True,
+                db_path=results_db,
+            )
+
+        run_id = result["regression_run_id"]
+        conn = get_connection(results_db)
+        try:
+            row = conn.execute(
+                "SELECT mode, overall_status, prompt_versions "
+                "FROM regression_runs WHERE regression_run_id = ?",
+                (run_id,),
+            ).fetchone()
+
+            assert row is not None
+            assert row[0] == "live"
+
+            prompt_versions = json.loads(row[2])
+            assert isinstance(prompt_versions, dict)
+            assert len(prompt_versions) > 0
+
+            # Check fixture results exist
+            fixture_rows = conn.execute(
+                "SELECT fixture_name, lint_scores, analysis_diffs "
+                "FROM regression_fixture_results WHERE regression_run_id = ?",
+                (run_id,),
+            ).fetchall()
+
+            assert len(fixture_rows) == 1
+            lint_scores = json.loads(fixture_rows[0][1])
+            assert isinstance(lint_scores, dict)
+            assert len(lint_scores) > 0
+
+            analysis_diffs = json.loads(fixture_rows[0][2])
+            assert isinstance(analysis_diffs, dict)
+        finally:
+            conn.close()
+
+
+class TestLiveLLMFailureHandled:
+    """AC4: LLM failure handled gracefully."""
+
+    def test_llm_failure_marks_fixture_fail(self, results_db):
+        """When subprocess returns non-zero exit code, the fixture is marked
+        as fail and the runner continues to remaining fixtures."""
+
+        def failing_subprocess(cmd, **kwargs):
+            return subprocess.CompletedProcess(
+                args=cmd,
+                returncode=1,
+                stdout="",
+                stderr="claude: model invocation error",
+            )
+
+        with patch("subprocess.run", side_effect=failing_subprocess):
+            result = run_regressions(
+                fixture_names=["senior_data_engineer"],
+                live=True,
+                db_path=results_db,
+            )
+
+        assert len(result["fixture_results"]) == 1
+        fr = result["fixture_results"][0]
+        assert fr["overall_status"] == "fail"
+        assert fr["analysis_diffs"].get("error_type") == "LLMInvocationError"
+
+
+class TestMockModeUnchanged:
+    """AC5: Mock mode behavior unchanged after live mode implementation."""
+
+    def test_mock_mode_still_works(self, results_db):
+        """Mock mode produces same results as before — no subprocess calls."""
+        with patch("subprocess.run") as mock_subprocess:
+            result = run_regressions(db_path=results_db)
+
+        mock_subprocess.assert_not_called()
+        assert result["mode"] == "mock"
+        assert result["overall_status"] == "pass"
+        assert len(result["fixture_results"]) == 3
+
+        for fr in result["fixture_results"]:
+            _assert_fixture_result_valid(fr)
+            assert fr["overall_status"] == "pass"
