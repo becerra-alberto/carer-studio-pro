@@ -4,6 +4,7 @@ import json
 import logging
 import sqlite3
 import uuid
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -768,3 +769,323 @@ def test_missing_report_id(tmp_path, capsys):
     assert exc_info.value.code == 1
     captured = capsys.readouterr()
     assert "not found" in captured.err
+
+
+# ---------------------------------------------------------------------------
+# Async analyze-jd tests (Story 14.2)
+# ---------------------------------------------------------------------------
+
+
+def _make_mock_llm_result(application_id: str = "app-001") -> dict:
+    """Return a valid LLM result dict that passes ApplicationAnalysis validation."""
+    return {
+        "application_id": application_id,
+        "role_archetype": "engineering",
+        "seniority_level": "senior",
+        "status": "draft",
+        "rubric": {
+            "keyword_coverage": 0.30,
+            "domain_fit": 0.25,
+            "impact": 0.25,
+            "leadership": 0.20,
+        },
+        "must_haves": ["Python", "SQL"],
+        "nice_to_haves": ["Kubernetes"],
+        "keywords": ["python", "sql", "backend"],
+        "company_context": "A tech company",
+        "role_summary": "Senior backend engineer role",
+    }
+
+
+def test_async_flag_creates_task(tmp_path, capsys):
+    """--async creates a background_tasks row and prints a UUID task_id."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-async-001")
+    conn.close()
+
+    with patch("subprocess.Popen"):
+        analyze_jd([
+            "--application_id", "app-async-001",
+            "--async",
+            "--db", db_path,
+        ])
+
+    captured = capsys.readouterr()
+    task_id = captured.out.strip()
+    assert len(task_id) == 36  # UUID format
+
+    conn = _open(db_path)
+    row = conn.execute(
+        "SELECT task_type, status FROM background_tasks WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    conn.close()
+
+    assert row is not None
+    assert row[0] == "analyze_jd"
+    assert row[1] == "pending"
+
+
+def test_async_spawns_subprocess(tmp_path):
+    """--async calls subprocess.Popen with the expected Python command."""
+    import sys
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-async-002")
+    conn.close()
+
+    with patch("subprocess.Popen") as mock_popen:
+        analyze_jd([
+            "--application_id", "app-async-002",
+            "--async",
+            "--db", db_path,
+        ])
+
+    mock_popen.assert_called_once()
+    call_args = mock_popen.call_args
+    cmd = call_args[0][0]  # positional arg: list of command parts
+    assert cmd[0] == sys.executable
+    assert cmd[1] == "-m"
+    assert cmd[2] == "pipeline.analyzer"
+    assert "--task-id" in cmd
+    assert "--application-id" in cmd
+    assert "app-async-002" in cmd
+    assert "--db" in cmd
+    assert call_args[1].get("start_new_session") is True
+
+
+def test_status_flag_pending(tmp_path, capsys):
+    """--status shows 'pending' for a pending task."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    task_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at) "
+        "VALUES (?, 'analyze_jd', 'pending', '2026-02-23T00:00:00')",
+        (task_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    analyze_jd(["--status", task_id, "--db", db_path])
+
+    captured = capsys.readouterr()
+    assert "pending" in captured.out
+
+
+def test_status_flag_completed(tmp_path, capsys):
+    """--status shows summary for a completed task."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    task_id = str(uuid.uuid4())
+    result_json = json.dumps({
+        "application_id": "app-001",
+        "role_summary": "Senior backend engineer role",
+        "analysis_version": "abc123",
+    })
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at, completed_at, result_json) "
+        "VALUES (?, 'analyze_jd', 'completed', '2026-02-23T00:00:00', '2026-02-23T00:01:00', ?)",
+        (task_id, result_json),
+    )
+    conn.commit()
+    conn.close()
+
+    analyze_jd(["--status", task_id, "--db", db_path])
+
+    captured = capsys.readouterr()
+    assert "completed" in captured.out
+    assert "Senior backend engineer role" in captured.out
+
+
+def test_status_flag_failed(tmp_path, capsys):
+    """--status shows error for a failed task."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    task_id = str(uuid.uuid4())
+    result_json = json.dumps({"error": "LLM invocation timed out"})
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at, completed_at, result_json) "
+        "VALUES (?, 'analyze_jd', 'failed', '2026-02-23T00:00:00', '2026-02-23T00:01:00', ?)",
+        (task_id, result_json),
+    )
+    conn.commit()
+    conn.close()
+
+    analyze_jd(["--status", task_id, "--db", db_path])
+
+    captured = capsys.readouterr()
+    assert "failed" in captured.out
+    assert "LLM invocation timed out" in captured.out
+
+
+def test_status_flag_not_found(tmp_path, capsys):
+    """--status with nonexistent task_id exits 1 with error."""
+    db_path = _setup_db(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        analyze_jd(["--status", "nonexistent-task-id", "--db", db_path])
+
+    assert exc_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "not found" in captured.err.lower() or "Task not found" in captured.err
+
+
+def test_sync_mode_unchanged(tmp_path, capsys):
+    """Without --async, the existing synchronous path is taken."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-sync-001")
+    conn.close()
+
+    mock_analysis = {
+        "application_id": "app-sync-001",
+        "role_archetype": "engineering",
+        "seniority_level": "senior",
+        "status": "draft",
+        "rubric": {},
+        "must_haves": ["Python"],
+        "nice_to_haves": [],
+        "keywords": ["python"],
+        "company_context": "Tech co",
+        "role_summary": "Backend role",
+        "analysis_version": "v1-hash",
+        "created_at": "2026-02-23T00:00:00",
+        "updated_at": "2026-02-23T00:00:00",
+    }
+
+    from pipeline.hitl import HITLResult
+
+    with patch("pipeline.analyzer.analyze_jd", return_value=mock_analysis) as mock_analyze, \
+         patch("pipeline.hitl.display_analysis", return_value=HITLResult.CONFIRMED) as mock_display:
+        analyze_jd([
+            "--application_id", "app-sync-001",
+            "--skip-hitl",
+            "--db", db_path,
+        ])
+
+    mock_analyze.assert_called_once()
+    mock_display.assert_called_once()
+
+
+def test_async_worker_success(tmp_path):
+    """Worker transitions task pending→running→completed and writes analysis."""
+    from pipeline.analyzer import run_async_worker
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-worker-001")
+
+    # Create a pending task
+    task_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at) "
+        "VALUES (?, 'analyze_jd', 'pending', '2026-02-23T00:00:00')",
+        (task_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    mock_result = _make_mock_llm_result("app-worker-001")
+
+    with patch("pipeline.analyzer.invoke", return_value=mock_result), \
+         patch("pipeline.analyzer.load_prompt", return_value=("template", "/prompts/jd_analyzer_v1.md", "abc123")):
+        run_async_worker(task_id, "app-worker-001", db_path)
+
+    conn = _open(db_path)
+
+    # Verify task completed
+    row = conn.execute(
+        "SELECT status, result_json FROM background_tasks WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    assert row[0] == "completed"
+    result_data = json.loads(row[1])
+    assert result_data["application_id"] == "app-worker-001"
+
+    # Verify application_analysis was written
+    analysis_row = conn.execute(
+        "SELECT role_archetype, seniority_level FROM application_analysis "
+        "WHERE application_id = ?",
+        ("app-worker-001",),
+    ).fetchone()
+    assert analysis_row is not None
+    assert analysis_row[0] == "engineering"
+    assert analysis_row[1] == "senior"
+
+    conn.close()
+
+
+def test_async_worker_failure(tmp_path):
+    """Worker sets task to failed and does not write analysis on LLM error."""
+    from pipeline.analyzer import run_async_worker
+    from pipeline.llm import LLMInvocationError
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-worker-fail")
+
+    task_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at) "
+        "VALUES (?, 'analyze_jd', 'pending', '2026-02-23T00:00:00')",
+        (task_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    with patch("pipeline.analyzer.invoke", side_effect=LLMInvocationError("claude -p failed")), \
+         patch("pipeline.analyzer.load_prompt", return_value=("template", "/prompts/jd_analyzer_v1.md", "abc123")):
+        run_async_worker(task_id, "app-worker-fail", db_path)
+
+    conn = _open(db_path)
+
+    # Verify task failed
+    row = conn.execute(
+        "SELECT status, result_json FROM background_tasks WHERE task_id = ?",
+        (task_id,),
+    ).fetchone()
+    assert row[0] == "failed"
+    result_data = json.loads(row[1])
+    assert "error" in result_data
+
+    # Verify no analysis was written
+    analysis_row = conn.execute(
+        "SELECT 1 FROM application_analysis WHERE application_id = ?",
+        ("app-worker-fail",),
+    ).fetchone()
+    assert analysis_row is None
+
+    conn.close()
+
+
+def test_async_worker_opens_own_connection(tmp_path):
+    """Worker opens its own sqlite3 connection to the DB path."""
+    from pipeline.analyzer import run_async_worker
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+    _insert_application(conn, "app-worker-conn")
+
+    task_id = str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO background_tasks (task_id, task_type, status, started_at) "
+        "VALUES (?, 'analyze_jd', 'pending', '2026-02-23T00:00:00')",
+        (task_id,),
+    )
+    conn.commit()
+    conn.close()
+
+    mock_result = _make_mock_llm_result("app-worker-conn")
+
+    with patch("pipeline.analyzer.invoke", return_value=mock_result), \
+         patch("pipeline.analyzer.load_prompt", return_value=("template", "/prompts/jd_analyzer_v1.md", "abc123")), \
+         patch("sqlite3.connect", wraps=sqlite3.connect) as mock_connect:
+        run_async_worker(task_id, "app-worker-conn", db_path)
+
+    # Verify sqlite3.connect was called with the correct DB path
+    # (run_migrations opens one, then get_connection opens another for the worker)
+    connect_calls = [c for c in mock_connect.call_args_list if c[0] == (db_path,)]
+    assert len(connect_calls) >= 2  # At least: run_migrations + worker's own connection

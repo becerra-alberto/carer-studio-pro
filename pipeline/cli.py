@@ -123,7 +123,12 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     Invokes the JD analyzer LLM prompt against the specified application,
     validates output, writes a draft analysis record, then presents the
     analysis at HITL Gate A for user confirmation before proceeding.
+
+    Supports ``--async`` to run analysis in a background subprocess and
+    ``--status <task_id>`` to poll the progress of a background analysis.
     """
+    import json
+    import subprocess
     from pathlib import Path
 
     from pydantic import ValidationError
@@ -139,7 +144,7 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     _add_common_args(parser)
     parser.add_argument(
         "--application_id",
-        required=True,
+        default=None,
         help="UUID of the captured application to analyze.",
     )
     parser.add_argument(
@@ -153,16 +158,101 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         default=None,
         help="Path to SQLite database (default: ./data/pipeline.db)",
     )
+    parser.add_argument(
+        "--async",
+        dest="async_mode",
+        action="store_true",
+        default=False,
+        help="Run analysis in background subprocess and return immediately.",
+    )
+    parser.add_argument(
+        "--status",
+        default=None,
+        metavar="TASK_ID",
+        help="Poll the status of a background analysis task by task_id.",
+    )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
 
     settings = Settings()
     db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
 
+    # --- Status polling mode ---
+    if args.status:
+        from pipeline.db.migrator import get_connection, run_migrations
+
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        run_migrations(str(db_path))
+        conn = get_connection(str(db_path))
+        try:
+            from server.tasks import get_task
+
+            task = get_task(conn, args.status)
+            if task is None:
+                print(f"Error: Task not found: {args.status}", file=sys.stderr)
+                sys.exit(1)
+
+            status = task["status"]
+            print(status)
+
+            if status == "completed" and task.get("result_json"):
+                result_data = task["result_json"]
+                if isinstance(result_data, str):
+                    result_data = json.loads(result_data)
+                summary = result_data.get("role_summary", "")
+                app_id = result_data.get("application_id", "")
+                version = result_data.get("analysis_version", "")
+                if summary:
+                    print(f"Application: {app_id}")
+                    print(f"Summary: {summary}")
+                    print(f"Version: {version}")
+            elif status == "failed" and task.get("result_json"):
+                result_data = task["result_json"]
+                if isinstance(result_data, str):
+                    result_data = json.loads(result_data)
+                error = result_data.get("error", "Unknown error")
+                print(f"Error: {error}")
+        finally:
+            conn.close()
+        return
+
+    # --- Require application_id for analysis modes ---
+    if not args.application_id:
+        parser.error("--application_id is required unless --status is used")
+
     from pipeline.db.migrator import get_connection, run_migrations
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     run_migrations(str(db_path))
+
+    # --- Async mode ---
+    if args.async_mode:
+        conn = get_connection(str(db_path))
+        try:
+            from server.tasks import create_task
+
+            task_id = create_task(conn, "analyze_jd", params={
+                "application_id": args.application_id,
+            })
+        finally:
+            conn.close()
+
+        subprocess.Popen(
+            [
+                sys.executable, "-m", "pipeline.analyzer",
+                "--task-id", task_id,
+                "--application-id", args.application_id,
+                "--db", str(db_path),
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        print(task_id)
+        return
+
+    # --- Synchronous mode (existing behavior) ---
     conn = get_connection(str(db_path))
 
     try:
@@ -195,12 +285,13 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         result = hitl.display_analysis(
             analysis,
             application,
+            conn=conn,
             skip_hitl=args.skip_hitl,
             input_fn=sys.stdin,
             output_fn=sys.stdout,
         )
 
-        if result == hitl.HITLResult.aborted:
+        if result == hitl.HITLResult.ABORTED:
             print("Analysis aborted. No changes committed.")
             sys.exit(0)
         else:
