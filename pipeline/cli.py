@@ -982,6 +982,56 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def edit_atom_cli(argv: list[str] | None = None) -> None:
+    """Edit an existing atom's fields in $EDITOR.
+
+    Opens the atom's editable fields (text_canonical, atom_type, metrics,
+    domain_tags, tool_tags) in a temporary JSON file via $EDITOR. On save,
+    validates and persists changes. If text_canonical changes, the embedding
+    is flagged as stale.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="edit-atom",
+        description="Edit an existing atom's fields in $EDITOR.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--atom-id",
+        required=True,
+        help="UUID of the atom to edit.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import edit_atom
+
+        edit_atom(conn, args.atom_id)
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
