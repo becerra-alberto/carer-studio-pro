@@ -982,6 +982,44 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def status_cli(argv: list[str] | None = None) -> None:
+    """Display a summary dashboard of the job search pipeline state."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="status",
+        description="Display a summary dashboard of application status, "
+        "recency metrics, lint scores, and items needing attention.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.dashboard import dashboard_summary, format_dashboard
+
+        summary = dashboard_summary(conn)
+        print(format_dashboard(summary))
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
