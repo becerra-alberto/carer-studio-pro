@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from pipeline.checklist import run_pre_application_checklist
 from pipeline.composer import (
     COVER_LETTER_COMPOSER_PROMPT,
     RESUME_COMPOSER_PROMPT,
@@ -304,6 +305,7 @@ def run_generation_pipeline(
     application_id: str,
     *,
     skip_hitl: bool = False,
+    skip_checklist: bool = False,
     claude_cli: str | None = None,
     settings: Settings | None = None,
     input_fn: TextIO | None = None,
@@ -324,6 +326,7 @@ def run_generation_pipeline(
         conn: Open SQLite connection (caller-provided; must have migrations applied).
         application_id: UUID of the application to generate assets for.
         skip_hitl: If True, auto-confirm all HITL gates (for CI/testing).
+        skip_checklist: If True, skip the pre-application checklist.
         claude_cli: Optional path to the claude CLI binary (for testing).
         settings: Optional Settings instance; defaults to Settings().
         input_fn: Input stream for HITL interaction (default: sys.stdin).
@@ -355,6 +358,30 @@ def run_generation_pipeline(
     model_versions: dict[str, str] = {}
     template_versions: dict[str, str] = {}
     pipeline_version = _get_pipeline_version()
+
+    # -------------------------------------------------------------------------
+    # Stage 0: Pre-application checklist
+    # -------------------------------------------------------------------------
+    proceed = run_pre_application_checklist(
+        conn,
+        application_id,
+        settings,
+        skip_hitl=skip_hitl,
+        skip_checklist=skip_checklist,
+        input_fn=input_fn,
+        output_fn=output_fn,
+    )
+    if not proceed:
+        return {
+            "run_id": None,
+            "status": "aborted",
+            "delivery_directory": None,
+            "timing_breakdown": {},
+            "prompt_versions": {},
+            "model_versions": {},
+            "template_versions": {},
+            "pipeline_version": pipeline_version,
+        }
 
     # -------------------------------------------------------------------------
     # Stage 1: Validate confirmed analysis
