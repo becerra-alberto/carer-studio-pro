@@ -535,3 +535,236 @@ def test_cli_scripts_registered():
     assert "generate-assets" in scripts, "generate-assets not in [project.scripts]"
     assert "list-runs" in scripts, "list-runs not in [project.scripts]"
     assert "show-run" in scripts, "show-run not in [project.scripts]"
+    assert "run-regressions" in scripts, "run-regressions not in [project.scripts]"
+    assert "show-regression-report" in scripts, "show-regression-report not in [project.scripts]"
+
+
+# ---------------------------------------------------------------------------
+# run_regressions_cli tests
+# ---------------------------------------------------------------------------
+
+
+def test_run_regressions_help(capsys):
+    """run-regressions --help exits 0 and shows all expected options."""
+    from pipeline.cli import run_regressions_cli
+
+    with pytest.raises(SystemExit) as exc_info:
+        run_regressions_cli(["--help"])
+    assert exc_info.value.code == 0
+
+    captured = capsys.readouterr()
+    assert "--fixture" in captured.out
+    assert "--live" in captured.out
+    assert "--db" in captured.out
+    assert "--debug" in captured.out
+
+
+def test_show_report_help(capsys):
+    """show-regression-report --help exits 0 and shows all expected options."""
+    from pipeline.cli import show_regression_report
+
+    with pytest.raises(SystemExit) as exc_info:
+        show_regression_report(["--help"])
+    assert exc_info.value.code == 0
+
+    captured = capsys.readouterr()
+    assert "--report_id" in captured.out
+    assert "--db" in captured.out
+    assert "--debug" in captured.out
+
+
+def test_run_mock_mode(tmp_path):
+    """Mock pipeline.regression.run_regressions; CLI calls it with correct args and exits 0."""
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    from pipeline.cli import run_regressions_cli
+
+    db_path = _setup_db(tmp_path)
+
+    mock_regression = MagicMock()
+    mock_regression.run_regressions.return_value = {"overall_status": "pass"}
+
+    with patch.dict(sys.modules, {"pipeline.regression": mock_regression}):
+        run_regressions_cli(["--db", db_path])
+
+    mock_regression.run_regressions.assert_called_once_with(
+        fixture_names=None,
+        live=False,
+        db_path=db_path,
+    )
+
+
+def test_run_regressions_fail_exit_code(tmp_path):
+    """When run_regressions returns overall_status=fail, CLI exits 1."""
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    from pipeline.cli import run_regressions_cli
+
+    db_path = _setup_db(tmp_path)
+
+    mock_regression = MagicMock()
+    mock_regression.run_regressions.return_value = {"overall_status": "fail"}
+
+    with patch.dict(sys.modules, {"pipeline.regression": mock_regression}):
+        with pytest.raises(SystemExit) as exc_info:
+            run_regressions_cli(["--db", db_path])
+        assert exc_info.value.code == 1
+
+
+def test_run_regressions_fixture_arg(tmp_path):
+    """--fixture flag passes fixture_names=[name] to run_regressions."""
+    import sys
+    from unittest.mock import MagicMock, patch
+
+    from pipeline.cli import run_regressions_cli
+
+    db_path = _setup_db(tmp_path)
+
+    mock_regression = MagicMock()
+    mock_regression.run_regressions.return_value = {"overall_status": "pass"}
+
+    with patch.dict(sys.modules, {"pipeline.regression": mock_regression}):
+        run_regressions_cli(["--fixture", "senior_data_engineer", "--db", db_path])
+
+    mock_regression.run_regressions.assert_called_once_with(
+        fixture_names=["senior_data_engineer"],
+        live=False,
+        db_path=db_path,
+    )
+
+
+# ---------------------------------------------------------------------------
+# show_regression_report tests
+# ---------------------------------------------------------------------------
+
+
+def _insert_regression_run(
+    conn,
+    run_id: str,
+    overall_status: str = "pass",
+    report_json: str | None = None,
+    started_at: str = "2026-02-22T14:00:00",
+    prompt_versions: str = '{"analyzer_v1.md": "abc123"}',
+    fixture_names: str = '["fixture_a", "fixture_b"]',
+    mode: str = "mock",
+):
+    """Insert a regression_runs row for testing."""
+    conn.execute(
+        """INSERT INTO regression_runs
+           (regression_run_id, started_at, prompt_versions, fixture_names,
+            overall_status, report_json, mode)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (run_id, started_at, prompt_versions, fixture_names,
+         overall_status, report_json, mode),
+    )
+    conn.commit()
+
+
+def _insert_regression_fixture_result(
+    conn,
+    run_id: str,
+    fixture_name: str,
+    overall_status: str = "pass",
+    analysis_status: str = "pass",
+    selection_status: str = "pass",
+    lint_status: str = "pass",
+):
+    """Insert a regression_fixture_results row for testing."""
+    conn.execute(
+        """INSERT INTO regression_fixture_results
+           (regression_run_id, fixture_name, analysis_status, selection_status,
+            lint_status, overall_status)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (run_id, fixture_name, analysis_status, selection_status,
+         lint_status, overall_status),
+    )
+    conn.commit()
+
+
+def test_show_report(tmp_path, capsys):
+    """Seeded regression run is displayed with correct fixture names and status."""
+    from pipeline.cli import show_regression_report
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    run_id = "reg-run-001"
+    report = json.dumps({
+        "started_at": "2026-02-22T14:00:00",
+        "prompt_versions": {"analyzer_v1.md": "abc123"},
+        "overall_status": "pass",
+        "fixtures": [
+            {
+                "fixture_name": "fixture_a",
+                "overall_status": "pass",
+                "analysis_status": "pass",
+                "analysis_details": "no diffs",
+                "selection_status": "pass",
+                "selection_details": "",
+                "lint_status": "pass",
+                "lint_details": "keyword_coverage 0.81 >= 0.70",
+            },
+            {
+                "fixture_name": "fixture_b",
+                "overall_status": "warn",
+                "analysis_status": "pass",
+                "analysis_details": "",
+                "selection_status": "warn",
+                "selection_details": "minor reordering",
+                "lint_status": "pass",
+                "lint_details": "",
+            },
+        ],
+        "summary": {"total": 2, "pass": 1, "warn": 1, "fail": 0},
+    })
+
+    _insert_regression_run(conn, run_id, overall_status="pass", report_json=report)
+    conn.close()
+
+    show_regression_report(["--report_id", run_id, "--db", db_path])
+
+    captured = capsys.readouterr()
+    assert "fixture_a" in captured.out
+    assert "fixture_b" in captured.out
+    assert "PASS" in captured.out
+    assert "Regression Report" in captured.out
+
+
+def test_show_report_fallback_from_db(tmp_path, capsys):
+    """When report_json is NULL, report is reconstructed from fixture result rows."""
+    from pipeline.cli import show_regression_report
+
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    run_id = "reg-run-002"
+    _insert_regression_run(
+        conn, run_id,
+        overall_status="pass",
+        report_json=None,
+        fixture_names='["fixture_x"]',
+    )
+    _insert_regression_fixture_result(conn, run_id, "fixture_x", overall_status="pass")
+    conn.close()
+
+    show_regression_report(["--report_id", run_id, "--db", db_path])
+
+    captured = capsys.readouterr()
+    assert "fixture_x" in captured.out
+    assert "PASS" in captured.out
+
+
+def test_missing_report_id(tmp_path, capsys):
+    """Non-existent report_id exits 1 with 'not found' in stderr."""
+    from pipeline.cli import show_regression_report
+
+    db_path = _setup_db(tmp_path)
+
+    with pytest.raises(SystemExit) as exc_info:
+        show_regression_report(["--report_id", "nonexistent-uuid", "--db", db_path])
+
+    assert exc_info.value.code == 1
+    captured = capsys.readouterr()
+    assert "not found" in captured.err

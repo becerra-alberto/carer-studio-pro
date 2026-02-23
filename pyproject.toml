@@ -36,6 +36,8 @@ analyze-jd = "pipeline.cli:analyze_jd"
 generate-assets = "pipeline.cli:generate_assets"
 list-runs = "pipeline.cli:list_runs"
 show-run = "pipeline.cli:show_run"
+run-regressions = "pipeline.cli:run_regressions_cli"
+show-regression-report = "pipeline.cli:show_regression_report"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]

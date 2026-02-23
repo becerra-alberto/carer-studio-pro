@@ -580,6 +580,237 @@ def show_run(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def run_regressions_cli(argv: list[str] | None = None) -> None:
+    """Run regression checks against golden fixtures."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="run-regressions",
+        description="Run regression checks against golden fixtures and report results.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--fixture",
+        default=None,
+        help="Run only the named golden fixture. If omitted, all discovered fixtures are run.",
+    )
+    parser.add_argument(
+        "--live",
+        action="store_true",
+        default=False,
+        help="Use real claude -p calls instead of mock fixture responses.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+
+    from pipeline.regression import run_regressions
+
+    fixture_names = [args.fixture] if args.fixture else None
+    result = run_regressions(
+        fixture_names=fixture_names,
+        live=args.live,
+        db_path=str(db_path),
+    )
+
+    overall = result.get("overall_status", "fail")
+    if overall == "fail":
+        sys.exit(1)
+
+
+def show_regression_report(argv: list[str] | None = None) -> None:
+    """Display a stored regression report by its run ID."""
+    import json
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="show-regression-report",
+        description="Display a stored regression report by its run ID.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--report_id",
+        required=True,
+        help="UUID of the regression run to display.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        row = conn.execute(
+            "SELECT report_json, overall_status, started_at, prompt_versions, fixture_names "
+            "FROM regression_runs WHERE regression_run_id = ?",
+            (args.report_id,),
+        ).fetchone()
+
+        if row is None:
+            print(f"Regression report not found: {args.report_id}", file=sys.stderr)
+            sys.exit(1)
+
+        report_json_raw, overall_status, started_at, prompt_versions_raw, fixture_names_raw = row
+
+        # Try to use report_json directly if available
+        if report_json_raw:
+            try:
+                report = json.loads(report_json_raw)
+                print(_format_regression_report(report))
+                return
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        # Fallback: reconstruct report from DB columns and fixture results
+        prompt_versions = {}
+        if prompt_versions_raw:
+            try:
+                prompt_versions = json.loads(prompt_versions_raw)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        fixture_names = []
+        if fixture_names_raw:
+            try:
+                fixture_names = json.loads(fixture_names_raw)
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        fixture_rows = conn.execute(
+            "SELECT fixture_name, overall_status, analysis_status, selection_status, "
+            "lint_status, lint_scores, lint_threshold_results "
+            "FROM regression_fixture_results WHERE regression_run_id = ?",
+            (args.report_id,),
+        ).fetchall()
+
+        report = _build_report_dict(
+            started_at, prompt_versions, overall_status, fixture_rows
+        )
+        print(_format_regression_report(report))
+    finally:
+        conn.close()
+
+
+def _build_report_dict(
+    started_at: str,
+    prompt_versions: dict,
+    overall_status: str,
+    fixture_rows: list,
+) -> dict:
+    """Build a report dict from DB columns for FR-13 formatting."""
+    fixtures = []
+    for row in fixture_rows:
+        name, f_overall, f_analysis, f_selection, f_lint, lint_scores_raw, lint_thresh_raw = row
+        import json as _json
+
+        lint_details = ""
+        if lint_scores_raw:
+            try:
+                scores = _json.loads(lint_scores_raw)
+                parts = [f"{k} {v}" for k, v in scores.items()]
+                lint_details = ", ".join(parts)
+            except (ValueError, TypeError):
+                pass
+
+        fixtures.append({
+            "fixture_name": name,
+            "overall_status": f_overall,
+            "analysis_status": f_analysis,
+            "selection_status": f_selection,
+            "lint_status": f_lint,
+            "lint_details": lint_details,
+        })
+
+    pass_count = sum(1 for f in fixtures if f["overall_status"] == "pass")
+    warn_count = sum(1 for f in fixtures if f["overall_status"] == "warn")
+    fail_count = sum(1 for f in fixtures if f["overall_status"] == "fail")
+
+    return {
+        "started_at": started_at,
+        "prompt_versions": prompt_versions,
+        "overall_status": overall_status,
+        "fixtures": fixtures,
+        "summary": {
+            "total": len(fixtures),
+            "pass": pass_count,
+            "warn": warn_count,
+            "fail": fail_count,
+        },
+    }
+
+
+def _format_regression_report(report: dict) -> str:
+    """Format a regression report dict into the FR-13 terminal format."""
+    lines = []
+    started_at = report.get("started_at", "unknown")
+    lines.append(f"=== Regression Report: {started_at} ===")
+
+    prompt_versions = report.get("prompt_versions", {})
+    if prompt_versions:
+        version_parts = [f"{k}" for k in prompt_versions]
+        lines.append(f"Prompt versions: {', '.join(version_parts)}")
+
+    summary = report.get("summary", {})
+    total = summary.get("total", 0)
+    pass_count = summary.get("pass", 0)
+    warn_count = summary.get("warn", 0)
+    fail_count = summary.get("fail", 0)
+    lines.append(f"Fixtures: {total}  Pass: {pass_count}  Warn: {warn_count}  Fail: {fail_count}")
+    lines.append("")
+
+    for fixture in report.get("fixtures", []):
+        name = fixture.get("fixture_name", "unknown")
+        status = fixture.get("overall_status", "unknown").upper()
+        lines.append(f"FIXTURE: {name:40s} {status}")
+
+        analysis_status = fixture.get("analysis_status", "unknown").upper()
+        analysis_details = fixture.get("analysis_details", "")
+        detail_str = f" ({analysis_details})" if analysis_details else ""
+        lines.append(f"  Analysis:  {analysis_status}{detail_str}")
+
+        selection_status = fixture.get("selection_status", "unknown").upper()
+        selection_details = fixture.get("selection_details", "")
+        detail_str = f" ({selection_details})" if selection_details else ""
+        lines.append(f"  Selection: {selection_status}{detail_str}")
+
+        lint_status = fixture.get("lint_status", "unknown").upper()
+        lint_details = fixture.get("lint_details", "")
+        detail_str = f" ({lint_details})" if lint_details else ""
+        lines.append(f"  Lint:      {lint_status}{detail_str}")
+        lines.append("")
+
+    overall = report.get("overall_status", "unknown").upper()
+    lines.append(f"Overall: {overall}")
+    return "\n".join(lines)
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
