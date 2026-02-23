@@ -982,6 +982,70 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def update_status_cli(argv: list[str] | None = None) -> None:
+    """Update an application's status and record the transition in history."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="update-status",
+        description="Update an application's pipeline status and record the transition.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--application-id",
+        required=True,
+        help="UUID of the application to update.",
+    )
+    parser.add_argument(
+        "--status",
+        required=True,
+        choices=["captured", "drafted", "applied", "interviewing", "rejected", "offer"],
+        help="New status to set.",
+    )
+    parser.add_argument(
+        "--note",
+        default="",
+        help="Optional note to record with the transition.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.status import update_application_status
+
+        result = update_application_status(
+            conn,
+            args.application_id,
+            args.status,
+            note=args.note,
+        )
+        print(
+            f"Status updated: {result['old_status']} -> {result['new_status']} "
+            f"(application: {result['application_id']})"
+        )
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
