@@ -32,6 +32,8 @@ Stores qualitative feedback from recruiters, interviewers, or self-assessment li
 
 The existing `background_tasks` table (`db/migrations/009_background_tasks.sql`, lines 8--17) has a CHECK constraint on `task_type` allowing only `('build_embeddings', 'run_regressions')`. The async `analyze_jd` feature (FR-2) needs `'analyze_jd'` as a valid task type. Since SQLite cannot ALTER CHECK constraints, this migration uses the same CREATE-INSERT-DROP-RENAME pattern as migration 011.
 
+**NOTE:** The `background_tasks` table has no foreign key references from other tables, so `PRAGMA foreign_keys = OFF` is not strictly required for this specific swap. However, the migration should still wrap the swap in `PRAGMA foreign_keys = OFF / ON` for safety and consistency with the pattern in migration 011. The new table must replicate ALL columns from 009: `task_id`, `task_type`, `status`, `started_at`, `completed_at`, `result_json`, `params_json`.
+
 ### 4. Config Changes (PRD FR-3, FR-4)
 
 Two new boolean environment variables are added to `pipeline/config.py` (currently lines 35--74, `Settings` dataclass):

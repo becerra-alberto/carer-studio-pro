@@ -63,6 +63,12 @@ This ensures that changing any of the three inputs (JD text, prompt version, mod
 
 The `invoke()` function needs a way to receive the DB connection (for cache lookup/write) and a `no_cache` flag. Since `invoke()` currently takes no DB connection, this will be added as optional kwargs.
 
+### Known limitation: Gate A edits and cache interaction
+
+When a user edits the analysis at Gate A (modifying `must_haves`, `rubric`, etc.), the `application_analysis` record is updated directly in the DB without re-invoking the LLM. If the user later clears this analysis record and re-runs `analyze-jd`, the cache will serve the original LLM-generated analysis (before the Gate A edits), because the JD text and prompt have not changed.
+
+**Mitigation:** Users should use `analyze-jd --no-cache` or `analyze-jd --clear-cache` when they want a fresh analysis after having edited a previous one. This is a known limitation, not a bug. The `--clear-cache` flow is documented in AC6.
+
 ## Acceptance Criteria
 
 ### AC1: Cache miss — first invocation stores result

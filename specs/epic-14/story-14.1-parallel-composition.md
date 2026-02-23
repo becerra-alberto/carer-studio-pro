@@ -82,6 +82,8 @@ Use `concurrent.futures.ThreadPoolExecutor` with `max_workers=2`. Submit both ca
 - **Given** two composition futures running concurrently
 - **When** both are executing
 - **Then** neither future reads or writes any shared mutable state (each receives its own copies of analysis and atoms dicts)
+- **And** neither future modifies `current_stage` directly (it must be set to `"composition"` before submitting futures, and individual stage names `"composition_resume"` / `"composition_cover_letter"` are only used for timing keys and error attribution, not via the shared closure variable)
+- **And** the `_record_failure` closure is NOT called from within the futures -- instead, exceptions are collected via `future.result()` and `_record_failure` is called from the main thread after both futures complete
 
 ### AC4: Single-future failure handling
 - **Given** `compose_resume` raises a `CompositionError`
@@ -113,6 +115,7 @@ Use `concurrent.futures.ThreadPoolExecutor` with `max_workers=2`. Submit both ca
 - `test_parallel_composition_fallback_sequential` — Patch `ThreadPoolExecutor.__init__` to raise `RuntimeError`. Verify sequential fallback produces identical output and a warning is logged.
 - `test_parallel_timing_keys` — Verify `timing` dict contains `composition_parallel_ms`, `composition_resume_ms`, and `composition_cover_letter_ms` after successful parallel execution.
 - `test_parallel_prompt_model_versions` — Verify `prompt_versions` and `model_versions` are populated correctly after parallel completion.
+- `test_parallel_composition_no_closure_mutation` — Verify that `current_stage` is set to `"composition"` before futures are submitted, and that `_record_failure` is not invoked from within the futures (mock `_fail_run` and verify it is only called from the main thread after `future.result()`).
 
 ## Files to Create/Modify
 

@@ -41,13 +41,13 @@ ALTER TABLE atoms ADD COLUMN retirement_reason TEXT;
 
 ### Retriever Exclusion Points
 
-Three code paths must exclude retired atoms:
+Three code paths must exclude retired atoms. **NOTE: These changes are already implemented by Story 13.2** (which adds the `retirement_status` column AND updates all three retriever code paths in the same story). This story (16.4) VERIFIES the exclusion works correctly via `retire_atom` but does NOT need to re-apply the query changes. If Story 13.2 is already complete, the retriever files should already contain the `AND (retirement_status IS NULL)` clauses.
 
-1. **`pipeline/retriever.py` `rank_atoms`** (line 213): Currently queries `WHERE review_status = 'accepted'`. Must add `AND (retirement_status IS NULL)`.
+1. **`pipeline/retriever.py` `rank_atoms`** (line 213): `AND (retirement_status IS NULL)` -- added by Story 13.2.
 
-2. **`pipeline/hybrid_retriever.py` `_semantic_candidates`** (line 82): Currently queries `WHERE a.review_status = 'accepted'`. Must add `AND (a.retirement_status IS NULL)`.
+2. **`pipeline/hybrid_retriever.py` `_semantic_candidates`** (line 82): `AND (a.retirement_status IS NULL)` -- added by Story 13.2.
 
-3. **`pipeline/embeddings.py` `build_embeddings`** (line 76): Currently queries `WHERE review_status = 'accepted'`. Must add `AND (retirement_status IS NULL)` to skip embedding generation for retired atoms.
+3. **`pipeline/embeddings.py` `build_embeddings`** (line 76): `AND (retirement_status IS NULL)` -- added by Story 13.2.
 
 ### Key References
 
@@ -137,9 +137,9 @@ Three code paths must exclude retired atoms:
 
 ## Files to Create/Modify
 - `pipeline/atom_ops.py` -- Add `retire_atom(conn, atom_id, reason=None)` function (modify)
-- `pipeline/retriever.py` -- Add `AND (retirement_status IS NULL)` to `rank_atoms` query at line 213 (modify)
-- `pipeline/hybrid_retriever.py` -- Add `AND (a.retirement_status IS NULL)` to `_semantic_candidates` query at line 82 (modify)
-- `pipeline/embeddings.py` -- Add `AND (retirement_status IS NULL)` to `build_embeddings` query at line 76 (modify)
+- `pipeline/retriever.py` -- VERIFY (not modify) that `AND (retirement_status IS NULL)` exists in `rank_atoms` query (already added by Story 13.2)
+- `pipeline/hybrid_retriever.py` -- VERIFY (not modify) that `AND (a.retirement_status IS NULL)` exists in `_semantic_candidates` query (already added by Story 13.2)
+- `pipeline/embeddings.py` -- VERIFY (not modify) that `AND (retirement_status IS NULL)` exists in `build_embeddings` query (already added by Story 13.2)
 - `pipeline/cli.py` -- Add `retire_atom_cli(argv)` entry point (modify)
 - `pyproject.toml` -- Add `retire-atom = "pipeline.cli:retire_atom_cli"` to `[project.scripts]` (modify)
 - `tests/unit/test_atom_ops.py` -- Add retire_atom unit tests (modify)

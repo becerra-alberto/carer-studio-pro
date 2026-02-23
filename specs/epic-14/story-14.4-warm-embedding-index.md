@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium
-depends_on: []
+depends_on: ["13.2"]
 ---
 
 # Story 14.4 — Warm Embedding Index — Session-Persistent Model Loading
@@ -62,7 +62,7 @@ Create a module-level singleton in `hybrid_retriever.py` that caches:
 
 On first retrieval call within a session:
 - Load the model once and store on the singleton.
-- Query all embeddings, build the numpy matrix, store on the singleton.
+- Query all embeddings for accepted, **non-retired** atoms (the query must include `AND (a.retirement_status IS NULL)` to match the filter in `_semantic_candidates()`), build the numpy matrix, store on the singleton.
 - Record `MAX(generated_at)` as the generation marker.
 
 On subsequent calls:
@@ -95,6 +95,12 @@ On subsequent calls:
 - **When** `atom_embeddings` has been updated (e.g., new embeddings built) and `MAX(generated_at)` has changed
 - **Then** the warm index is invalidated and reloaded (new model load + full embedding matrix rebuild)
 
+### AC3a: Retirement triggers staleness
+- **Given** the warm index is cached with atom X included
+- **When** atom X is retired (its `retirement_status` is set to `'retired'`)
+- **Then** on the next `expand_candidates()` call, the warm index must detect the change and rebuild
+- **Implementation note:** Since `MAX(generated_at)` in `atom_embeddings` does not change when an atom is retired (retirement only updates the `atoms` table), the staleness check must ALSO consider the atom count. Compare `COUNT(*)` of non-retired accepted atoms with the cached matrix dimension. If they differ, invalidate. Alternatively, track `MAX(atoms.updated_at) WHERE review_status = 'accepted' AND retirement_status IS NULL` as an additional staleness marker.
+
 ### AC4: CARER_WARM_INDEX=0 disables caching
 - **Given** `CARER_WARM_INDEX` environment variable is set to `0`
 - **When** `expand_candidates()` is called
@@ -123,9 +129,11 @@ On subsequent calls:
 - `test_warm_index_disabled` — Set `CARER_WARM_INDEX=0`. Call `expand_candidates()` twice. Verify the model is loaded both times (no caching).
 - `test_warm_index_staleness_check_query` — Verify that on a warm hit, only a single `SELECT MAX(generated_at)` query is executed (mock the DB connection and check call count).
 - `test_warm_index_empty_embeddings` — Call `expand_candidates()` when `atom_embeddings` is empty. Verify graceful behavior (no crash, returns keyword-only candidates).
+- `test_warm_index_excludes_retired_atoms` — Seed DB with 3 accepted atoms with embeddings. Warm the index. Retire one atom. Call `expand_candidates()` again. Verify the warm index is rebuilt without the retired atom (matrix has 2 rows, not 3).
+- `test_warm_index_retirement_staleness` — Seed DB with 3 accepted atoms with embeddings. Warm the index. Retire one atom (without rebuilding embeddings). Call `expand_candidates()`. Verify staleness is detected and the matrix is rebuilt.
 
 ## Files to Create/Modify
 
-- `pipeline/hybrid_retriever.py` — Add module-level `_WarmIndex` singleton class; modify `_build_query_embedding()` to use cached model; modify `_semantic_candidates()` to use cached embedding matrix; add staleness check via `MAX(generated_at)`; add `CARER_WARM_INDEX` env var check (modify)
+- `pipeline/hybrid_retriever.py` — Add module-level `_WarmIndex` singleton class; modify `_build_query_embedding()` to use cached model; modify `_semantic_candidates()` to use cached embedding matrix; add staleness check via `MAX(generated_at)` AND atom count (to detect retirements); embedding matrix query MUST include `AND (a.retirement_status IS NULL)` filter; add `CARER_WARM_INDEX` env var check (modify)
 - `pipeline/config.py` — Add `warm_index` field backed by `CARER_WARM_INDEX` env var (default `True`) (modify)
 - `tests/unit/test_hybrid_retriever.py` — Add unit tests for warm index load, reuse, invalidation, and disabled mode (modify)

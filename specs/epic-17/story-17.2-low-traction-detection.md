@@ -47,29 +47,29 @@ This analysis only runs when sufficient outcome data exists — specifically, wh
 ## Acceptance Criteria
 
 ### AC1: Low Traction Detected
-- **Given** the database contains 4 applications with `role_archetype = 'backend_engineer'` and `seniority_level = 'senior'`, all with status `rejected` (none progressed to `interviewing` or `offer`)
+- **Given** the database contains 4 applications with `role_archetype = 'engineering'` and `seniority_level = 'senior'`, all with status `rejected` (none progressed to `interviewing` or `offer`)
 - **When** `low_traction_patterns(conn)` is called
-- **Then** a pattern is returned with `role_archetype = 'backend_engineer'`, `seniority_level = 'senior'`, `total_applications = 4`, `progressed_count = 0`
+- **Then** a pattern is returned with `role_archetype = 'engineering'`, `seniority_level = 'senior'`, `total_applications = 4`, `progressed_count = 0`
 - **And** the warning message matches the PRD format
 
 ### AC2: No Low Traction When Applications Progress
-- **Given** the database contains 5 applications with `role_archetype = 'frontend_engineer'` and `seniority_level = 'mid'`, where 2 have status `interviewing`
+- **Given** the database contains 5 applications with `role_archetype = 'product'` and `seniority_level = 'mid'`, where 2 have status `interviewing`
 - **When** `low_traction_patterns(conn)` is called
 - **Then** no pattern is returned for that archetype/seniority group
 
 ### AC3: Insufficient Data Excluded
-- **Given** the database contains 2 applications with `role_archetype = 'data_scientist'` and `seniority_level = 'senior'`, both with status `rejected`
+- **Given** the database contains 2 applications with `role_archetype = 'data'` and `seniority_level = 'senior'`, both with status `rejected`
 - **When** `low_traction_patterns(conn)` is called
 - **Then** no pattern is returned for that group (fewer than 3 applications)
 
 ### AC4: Multiple Groups Detected
 - **Given** the database contains:
-  - 3 applications for `backend_engineer/senior`, all `rejected`
-  - 4 applications for `devops/mid`, all `applied` (none progressed)
-  - 5 applications for `frontend_engineer/senior`, 2 with `interviewing`
+  - 3 applications for `engineering/senior`, all `rejected`
+  - 4 applications for `operations/mid`, all `applied` (none progressed)
+  - 5 applications for `product/senior`, 2 with `interviewing`
 - **When** `low_traction_patterns(conn)` is called
-- **Then** two patterns are returned: `backend_engineer/senior` and `devops/mid`
-- **And** `frontend_engineer/senior` is not flagged
+- **Then** two patterns are returned: `engineering/senior` and `operations/mid`
+- **And** `product/senior` is not flagged
 
 ### AC5: In-Progress Applications Excluded from Analysis
 - **Given** applications with status `captured` or `drafted` in a group

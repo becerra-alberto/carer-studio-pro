@@ -26,12 +26,30 @@ This migration also introduces the `application_status_history` table for tracki
 
 ### Key References
 
-- `db/migrations/001_initial_schema.sql` lines 79--90 -- `applications` table with current CHECK constraint.
+- `db/migrations/001_initial_schema.sql` lines 79--90 -- `applications` table with **original** column names (`role_title`, `jd_text`).
+- `db/migrations/003_add_job_metadata_columns.sql` -- **CRITICAL**: Migration 003 renames `role_title` -> `job_title`, `jd_text` -> `description`, and adds columns: `linkedin_job_id`, `work_arrangement`, `employment_type`, `seniority_level`. The migration 011 new table definition MUST include all columns from the post-003 schema, not the original 001 schema.
 - `db/migrations/001_initial_schema.sql` line 107 -- `idx_applications_status` index.
+- `db/migrations/003_add_job_metadata_columns.sql` line 39 -- `idx_applications_linkedin_job_id` index (must also be recreated).
 - PRD Section 8, "Migration 011" -- full SQL for the CREATE-INSERT-DROP-RENAME pattern.
 - PRD DD-5 -- rationale for expanding the CHECK constraint via table recreation.
 - PRD FR-7 -- `update-status` CLI command that writes to `application_status_history`.
 - PRD FR-6 -- `status` dashboard that queries `applications` by the expanded status set.
+
+### IMPORTANT: Current applications table schema (post-migration-003)
+
+The CREATE-INSERT-DROP-RENAME pattern must reproduce the **current** schema, not the schema from 001. The current `applications` table columns are:
+
+```
+application_id, source, source_url, captured_at, company, job_title, location,
+description, linkedin_job_id, work_arrangement, employment_type, seniority_level,
+status, notes
+```
+
+The `INSERT INTO ... SELECT FROM` must copy ALL columns. Missing any column (e.g., `linkedin_job_id`) would cause silent data loss.
+
+### IMPORTANT: PRAGMA foreign_keys = OFF required
+
+The migration MUST begin with `PRAGMA foreign_keys = OFF` before the DROP TABLE step, because other tables reference `applications(application_id)` via foreign keys (e.g., `application_analysis`, `runs`). SQLite will refuse to drop a table with active FK references if foreign keys are enabled. After the RENAME and index recreation, `PRAGMA foreign_keys = ON` must be restored.
 
 ## Acceptance Criteria
 
@@ -74,6 +92,17 @@ This migration also introduces the `application_status_history` table for tracki
 - **When** I query `PRAGMA foreign_keys`
 - **Then** the result is `1` (foreign keys are re-enabled after the migration)
 
+### AC8: All Post-Migration-003 Columns Preserved
+- **Given** a database with applications that have non-null `linkedin_job_id`, `work_arrangement`, `employment_type`, and `seniority_level` values
+- **When** migration 011 is executed
+- **Then** all four columns retain their original values after the table swap
+- **And** the column names are `job_title` (not `role_title`) and `description` (not `jd_text`)
+
+### AC9: `idx_applications_linkedin_job_id` Index Recreated
+- **Given** migration 011 has been applied
+- **When** I query `SELECT name FROM sqlite_master WHERE type='index' AND name='idx_applications_linkedin_job_id'`
+- **Then** the index exists
+
 ## Test Definition
 
 ### Unit Tests (`tests/unit/test_migrations_011_012_013.py` -- create)
@@ -90,6 +119,10 @@ This migration also introduces the `application_status_history` table for tracki
 
 - `test_migration_011_foreign_keys_restored` -- Apply migrations 001--011. Assert `PRAGMA foreign_keys` returns `1` after migration completes.
 
+- `test_migration_011_preserves_post_003_columns` -- Apply migrations 001--010. Insert 2 applications with non-null `linkedin_job_id`, `work_arrangement`, `employment_type`, `seniority_level` values. Apply migration 011. Assert all four columns retain their values. Assert column names are `job_title` and `description` (not `role_title`/`jd_text`).
+
+- `test_migration_011_recreates_linkedin_job_id_index` -- Apply migrations 001--011. Assert `idx_applications_linkedin_job_id` index exists.
+
 ## Files to Create/Modify
-- `db/migrations/011_expand_application_status.sql` -- Migration: CREATE-INSERT-DROP-RENAME for `applications` with expanded CHECK; CREATE `application_status_history` table and indexes (create)
+- `db/migrations/011_expand_application_status.sql` -- Migration: PRAGMA foreign_keys = OFF; CREATE new `applications` table with ALL post-003 columns (`job_title`, `description`, `linkedin_job_id`, `work_arrangement`, `employment_type`, `seniority_level`) and expanded status CHECK; INSERT-SELECT all columns; DROP old table; ALTER TABLE RENAME; recreate `idx_applications_status` AND `idx_applications_linkedin_job_id`; CREATE `application_status_history` table and indexes; PRAGMA foreign_keys = ON (create)
 - `tests/unit/test_migrations_011_012_013.py` -- Unit tests for migrations 011, 012, and 013 (create)

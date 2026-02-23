@@ -32,7 +32,7 @@ Available filters:
 
 The query builder constructs a list of WHERE conditions and parameters incrementally. All filters are optional. If none are provided, it returns the most recent 50 applications.
 
-Results display as a formatted table: `application_id` (truncated), `company`, `role_title`, `status`, `captured_at`, and latest lint score (if available, from the most recent `run_outputs.lint_report_json` for that application).
+Results display as a formatted table: `application_id` (truncated), `company`, `job_title`, `status`, `captured_at`, and latest lint score (if available, from the most recent `run_outputs.lint_report_json` for that application). Note: the column is `job_title` (renamed from `role_title` in migration 003).
 
 ### Key References
 

@@ -89,6 +89,13 @@ Migration `013_cache_and_feedback.sql` (from story 13.3) expands the `background
 - **When** the parent CLI process has exited
 - **Then** the subprocess continues to run and completes independently (not killed on parent exit)
 
+### AC8: Subprocess opens its own DB connection
+- **Given** an `--async` analysis has been launched via `subprocess.Popen`
+- **When** the subprocess begins execution
+- **Then** it opens a fresh `sqlite3.Connection` to the DB path (resolved via `Settings().db_path_resolved`), NOT inheriting or reusing the parent's connection
+- **And** it applies pending migrations before accessing the DB (to handle the case where the parent spawned the subprocess before migration 013 was applied)
+- **And** it closes the connection in a `finally` block after completion or failure
+
 ## Test Definition
 
 ### Unit Tests
@@ -102,6 +109,7 @@ Migration `013_cache_and_feedback.sql` (from story 13.3) expands the `background
 - `test_sync_mode_unchanged` — Call `analyze_jd` without `--async`. Verify the existing synchronous path is taken (mock LLM call, mock HITL gate).
 - `test_async_worker_success` — Directly invoke the background worker function with a seeded application and mocked LLM. Verify `background_tasks` row transitions from `pending` to `running` to `completed`, and `application_analysis` record is written.
 - `test_async_worker_failure` — Directly invoke the background worker with a mocked LLM that raises `LLMInvocationError`. Verify task status becomes `failed` and no analysis record is written.
+- `test_async_worker_opens_own_connection` — Patch `sqlite3.connect` and invoke the background worker. Verify `sqlite3.connect` is called with the correct DB path (not inherited from parent).
 
 ## Files to Create/Modify
 

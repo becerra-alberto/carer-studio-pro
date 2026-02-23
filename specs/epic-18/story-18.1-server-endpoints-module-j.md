@@ -71,7 +71,7 @@ Response model: `ApplicationSearchResponse`:
 `ApplicationSearchResult`:
 - `application_id: str`
 - `company: str`
-- `role_title: str`
+- `job_title: str`
 - `status: str`
 - `captured_at: str`
 - `lint_score: Optional[float]` -- latest lint score if available.
