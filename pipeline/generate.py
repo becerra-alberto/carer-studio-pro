@@ -30,6 +30,7 @@ import subprocess
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
@@ -497,33 +498,98 @@ def run_generation_pipeline(
         cl_atoms_dicts = atoms_dicts[:COVER_LETTER_ATOM_COUNT]
 
         # ---------------------------------------------------------------------
-        # Stage 5: Compose resume
+        # Stages 5-6: Compose resume + cover letter (parallel)
         # ---------------------------------------------------------------------
-        current_stage = "composition_resume"
-        t0 = time.monotonic()
-        resume_obj = compose_resume(analysis_dict, atoms_dicts, claude_cli=claude_cli)
-        timing["composition_resume_ms"] = int((time.monotonic() - t0) * 1000)
+        current_stage = "composition"
+        parallel_t0 = time.monotonic()
+
+        def _compose_resume_task():
+            t0 = time.monotonic()
+            obj = compose_resume(analysis_dict, atoms_dicts, claude_cli=claude_cli)
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return obj, elapsed
+
+        def _compose_cover_letter_task():
+            t0 = time.monotonic()
+            obj = compose_cover_letter(
+                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+            )
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return obj, elapsed
+
+        resume_obj = None
+        cl_obj = None
+        resume_error = None
+        cl_error = None
+
+        try:
+            executor = ThreadPoolExecutor(max_workers=2)
+        except Exception:
+            logger.warning(
+                "ThreadPoolExecutor init failed, falling back to sequential"
+            )
+            # Sequential fallback
+            current_stage = "composition_resume"
+            t0 = time.monotonic()
+            resume_obj = compose_resume(
+                analysis_dict, atoms_dicts, claude_cli=claude_cli
+            )
+            timing["composition_resume_ms"] = int(
+                (time.monotonic() - t0) * 1000
+            )
+
+            current_stage = "composition_cover_letter"
+            t0 = time.monotonic()
+            cl_obj = compose_cover_letter(
+                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+            )
+            timing["composition_cover_letter_ms"] = int(
+                (time.monotonic() - t0) * 1000
+            )
+
+            timing["composition_parallel_ms"] = int(
+                (time.monotonic() - parallel_t0) * 1000
+            )
+        else:
+            with executor:
+                resume_future = executor.submit(_compose_resume_task)
+                cl_future = executor.submit(_compose_cover_letter_task)
+
+                # Collect both futures — don't short-circuit on first error
+                for future in as_completed([resume_future, cl_future]):
+                    try:
+                        result = future.result()
+                    except Exception as exc:
+                        if future is resume_future:
+                            resume_error = exc
+                        else:
+                            cl_error = exc
+                    else:
+                        if future is resume_future:
+                            resume_obj, timing["composition_resume_ms"] = result
+                        else:
+                            cl_obj, timing["composition_cover_letter_ms"] = result
+
+            timing["composition_parallel_ms"] = int(
+                (time.monotonic() - parallel_t0) * 1000
+            )
+
+            # Surface errors after both futures are collected
+            if resume_error is not None:
+                current_stage = "composition_resume"
+                raise resume_error
+            if cl_error is not None:
+                current_stage = "composition_cover_letter"
+                raise cl_error
 
         resume_dict = resume_obj.model_dump()
+        cl_dict = cl_obj.model_dump()
 
-        # Record prompt and model versions for resume composition
+        # Record prompt and model versions for both compositions
         _, _, resume_prompt_hash = load_prompt(RESUME_COMPOSER_PROMPT)
         prompt_versions[RESUME_COMPOSER_PROMPT] = resume_prompt_hash
         model_versions["resume_composition"] = "claude"
 
-        # ---------------------------------------------------------------------
-        # Stage 6: Compose cover letter
-        # ---------------------------------------------------------------------
-        current_stage = "composition_cover_letter"
-        t0 = time.monotonic()
-        cl_obj = compose_cover_letter(
-            analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
-        )
-        timing["composition_cover_letter_ms"] = int((time.monotonic() - t0) * 1000)
-
-        cl_dict = cl_obj.model_dump()
-
-        # Record prompt and model versions for cover letter composition
         _, _, cl_prompt_hash = load_prompt(COVER_LETTER_COMPOSER_PROMPT)
         prompt_versions[COVER_LETTER_COMPOSER_PROMPT] = cl_prompt_hash
         model_versions["cover_letter_composition"] = "claude"

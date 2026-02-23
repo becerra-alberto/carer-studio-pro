@@ -11,8 +11,11 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import sqlite3
+import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
@@ -1136,3 +1139,314 @@ def test_scored_atom_semantic_field():
         semantic_similarity_score=0.85,
     )
     assert atom_explicit.semantic_similarity_score == 0.85
+
+
+# ---------------------------------------------------------------------------
+# Story 14.1: Parallel composition tests
+# ---------------------------------------------------------------------------
+
+
+def test_parallel_composition_both_succeed(temp_db, tmp_path):
+    """AC1: Both compositions run in parallel, wall time < sum of individuals."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    def slow_resume(*args, **kwargs):
+        time.sleep(0.1)
+        return _make_resume_mock()
+
+    def slow_cl(*args, **kwargs):
+        time.sleep(0.1)
+        return _make_cl_mock()
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", side_effect=slow_resume) as mock_resume,
+        patch("pipeline.generate.compose_cover_letter", side_effect=slow_cl) as mock_cl,
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    assert result["status"] == "success"
+    mock_resume.assert_called_once()
+    mock_cl.assert_called_once()
+
+    timing = result["timing_breakdown"]
+    assert "composition_parallel_ms" in timing
+    assert "composition_resume_ms" in timing
+    assert "composition_cover_letter_ms" in timing
+
+    # Wall time should be less than the sum of individual durations
+    # (both sleep 0.1s, so parallel ~100ms vs sequential ~200ms)
+    individual_sum = timing["composition_resume_ms"] + timing["composition_cover_letter_ms"]
+    assert timing["composition_parallel_ms"] < individual_sum
+
+
+def test_parallel_composition_resume_fails(temp_db, tmp_path):
+    """AC4: Resume failure propagates; cover letter still executes."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    comp_error = CompositionError(
+        "Resume composition failed",
+        raw_output='{"bad": "output"}',
+        errors=[{"location": "header", "error_type": "missing", "message": "x"}],
+    )
+
+    cl_called = []
+
+    def track_cl(*args, **kwargs):
+        cl_called.append(True)
+        return _make_cl_mock()
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", side_effect=comp_error),
+        patch("pipeline.generate.compose_cover_letter", side_effect=track_cl),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+        pytest.raises(CompositionError),
+    ):
+        run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    # Cover letter was still called despite resume failure
+    assert len(cl_called) == 1
+
+    # Run should be marked failed with composition_resume stage
+    row = temp_db.execute(
+        "SELECT status, failure_reason FROM runs ORDER BY started_at DESC LIMIT 1"
+    ).fetchone()
+    assert row[0] == "failed"
+    assert "composition_resume" in row[1]
+
+
+def test_parallel_composition_cover_letter_fails(temp_db, tmp_path):
+    """AC4: Cover letter failure propagates; resume result is not lost."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    comp_error = CompositionError(
+        "Cover letter composition failed",
+        raw_output='{"bad": "output"}',
+        errors=[{"location": "opening", "error_type": "missing", "message": "x"}],
+    )
+
+    resume_called = []
+
+    def track_resume(*args, **kwargs):
+        resume_called.append(True)
+        return _make_resume_mock()
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", side_effect=track_resume),
+        patch("pipeline.generate.compose_cover_letter", side_effect=comp_error),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+        pytest.raises(CompositionError),
+    ):
+        run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    # Resume was still called despite cover letter failure
+    assert len(resume_called) == 1
+
+    # Run should be marked failed with composition_cover_letter stage
+    row = temp_db.execute(
+        "SELECT status, failure_reason FROM runs ORDER BY started_at DESC LIMIT 1"
+    ).fetchone()
+    assert row[0] == "failed"
+    assert "composition_cover_letter" in row[1]
+
+
+def test_parallel_composition_fallback_sequential(temp_db, tmp_path, caplog):
+    """AC5: ThreadPoolExecutor init failure falls back to sequential execution."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    original_init = ThreadPoolExecutor.__init__
+
+    def failing_init(self, *args, **kwargs):
+        raise RuntimeError("OS thread limit reached")
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()) as mock_resume,
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()) as mock_cl,
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+        patch("pipeline.generate.ThreadPoolExecutor", side_effect=RuntimeError("OS thread limit")),
+        caplog.at_level(logging.WARNING, logger="pipeline.generate"),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    assert result["status"] == "success"
+    mock_resume.assert_called_once()
+    mock_cl.assert_called_once()
+
+    # Warning was logged
+    assert "ThreadPoolExecutor init failed, falling back to sequential" in caplog.text
+
+    # Timing keys are still populated
+    timing = result["timing_breakdown"]
+    assert "composition_resume_ms" in timing
+    assert "composition_cover_letter_ms" in timing
+    assert "composition_parallel_ms" in timing
+
+
+def test_parallel_timing_keys(temp_db, tmp_path):
+    """Timing dict contains composition_parallel_ms plus individual keys."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()),
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()),
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    timing = result["timing_breakdown"]
+    assert "composition_parallel_ms" in timing
+    assert "composition_resume_ms" in timing
+    assert "composition_cover_letter_ms" in timing
+    assert isinstance(timing["composition_parallel_ms"], int)
+    assert isinstance(timing["composition_resume_ms"], int)
+    assert isinstance(timing["composition_cover_letter_ms"], int)
+    assert timing["composition_parallel_ms"] >= 0
+    assert timing["composition_resume_ms"] >= 0
+    assert timing["composition_cover_letter_ms"] >= 0
+
+
+def test_parallel_prompt_model_versions(temp_db, tmp_path):
+    """Prompt and model versions populated correctly after parallel completion."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    known_resume_hash = "resume_hash_parallel"
+    known_cl_hash = "cl_hash_parallel"
+
+    def mock_load_prompt(name):
+        if "resume_composer" in name:
+            return ("template", "/prompts/resume.md", known_resume_hash)
+        return ("template", "/prompts/cl.md", known_cl_hash)
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()),
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()),
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", side_effect=mock_load_prompt),
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    prompt_versions = result["prompt_versions"]
+    model_versions = result["model_versions"]
+
+    assert known_resume_hash in prompt_versions.values()
+    assert known_cl_hash in prompt_versions.values()
+    assert model_versions["resume_composition"] == "claude"
+    assert model_versions["cover_letter_composition"] == "claude"
+
+
+def test_parallel_composition_no_closure_mutation(temp_db, tmp_path):
+    """current_stage set to 'composition' before futures; _record_failure not called in threads."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_pdf = tmp_path / "r.pdf"
+    cl_pdf = tmp_path / "cl.pdf"
+    resume_pdf.write_bytes(b"%PDF")
+    cl_pdf.write_bytes(b"%PDF")
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", return_value=_make_resume_mock()),
+        patch("pipeline.generate.compose_cover_letter", return_value=_make_cl_mock()),
+        patch("pipeline.generate.lint_outputs", return_value=_make_lint_result()),
+        patch("pipeline.generate.render_resume_pdf",
+              return_value=(str(tmp_path / "r.html"), str(resume_pdf))),
+        patch("pipeline.generate.render_cover_letter_pdf",
+              return_value=(str(tmp_path / "cl.html"), str(cl_pdf))),
+        patch("pipeline.generate.deliver", return_value=str(tmp_path / "delivery")),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+        patch("pipeline.generate._fail_run") as mock_fail_run,
+    ):
+        result = run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    assert result["status"] == "success"
+    # _fail_run should NOT have been called at all on success
+    mock_fail_run.assert_not_called()
+
+
+def test_parallel_composition_both_fail(temp_db, tmp_path):
+    """AC6: Both failures — first exception encountered is raised."""
+    atom_ids = _setup_db(temp_db)
+    scored_atoms = _make_scored_atoms(atom_ids)
+
+    resume_error = CompositionError(
+        "Resume failed",
+        raw_output="{}",
+        errors=[{"location": "header", "error_type": "missing", "message": "x"}],
+    )
+    cl_error = CompositionError(
+        "Cover letter failed",
+        raw_output="{}",
+        errors=[{"location": "opening", "error_type": "missing", "message": "y"}],
+    )
+
+    with (
+        patch("pipeline.generate.rank_atoms", return_value=scored_atoms),
+        patch("pipeline.generate.compose_resume", side_effect=resume_error),
+        patch("pipeline.generate.compose_cover_letter", side_effect=cl_error),
+        patch("pipeline.generate.load_prompt", return_value=("t", "/p.md", "abc")),
+        pytest.raises(CompositionError),
+    ):
+        run_generation_pipeline(temp_db, APP_ID, skip_hitl=True)
+
+    # Run should be marked failed
+    row = temp_db.execute(
+        "SELECT status, failure_reason FROM runs ORDER BY started_at DESC LIMIT 1"
+    ).fetchone()
+    assert row[0] == "failed"
+    assert "CompositionError" in row[1]
