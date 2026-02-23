@@ -5,7 +5,7 @@ title: "Atom Retirement Column + Retriever Exclusion (Migration 012)"
 status: pending
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
-estimation: medium
+estimation: large
 depends_on: []
 ---
 

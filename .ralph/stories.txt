@@ -10,23 +10,35 @@
 13.2 | Atom Retirement Column + Retriever Exclusion
 13.3 | Content Hash Cache Table + Application Feedback Table + Config Settings
 
-# [batch:2] — Module I (speed), Module J (dashboard/analytics), Module K (atom health/ops)
+# [batch:2a] — speed features + atom_ops foundation (max 4, file-isolated)
+# Files: generate.py, hybrid_retriever.py, hitl.py, atom_ops.py (new)
 14.1 | Parallel Resume + Cover Letter Composition
-14.2 | Async analyze_jd via subprocess.Popen
-14.3 | Content-Hash Caching for Analysis LLM Calls
 14.4 | Warm Embedding Index — Session-Persistent Model Loading
 14.5 | Streamlined HITL Gate UX — Enter = Confirm Default
-15.1 | Status Dashboard CLI Command
-15.2 | update-status CLI + Status History Tracking
-15.3 | Company History + Atom Usage Analytics
-15.4 | Role Archetype + Seniority Analytics
-15.6 | Search/Filter CLI Command
-16.1 | Atom Health CLI Command
 16.2 | add-atom CLI — Manual Atom Capture
-16.3 | edit-atom CLI — $EDITOR-based Editing
+
+# [batch:2b] — async/caching + atom health/retire (max 4, sequential within)
+# NOTE: 14.2 and 14.3 both modify cli.py analyze_jd() — run sequentially
+# Files: cli.py (analyze_jd args), llm.py, analyzer.py, atom_health.py (new), atom_ops.py
+14.2 | Async analyze_jd via subprocess.Popen
+14.3 | Content-Hash Caching for Analysis LLM Calls
+16.1 | Atom Health CLI Command
 16.4 | retire-atom CLI + Retriever Verification
 
-# [batch:2b] — batch:2 stories with intra-batch dependencies
+# [batch:2c] — dashboard/status/search/edit (max 4, each creates new module)
+# Files: dashboard.py (new), status.py (new), search.py (new), atom_ops.py (edit_atom)
+# NOTE: All 4 stories add to pyproject.toml [project.scripts] — append-only, auto-mergeable
+15.1 | Status Dashboard CLI Command
+15.2 | update-status CLI + Status History Tracking
+15.6 | Search/Filter CLI Command
+16.3 | edit-atom CLI — $EDITOR-based Editing
+
+# [batch:2d] — analytics (2 stories, both modify dashboard.py — run sequentially)
+# Files: dashboard.py (company_history, atom_usage, archetype_analytics)
+15.3 | Company History + Atom Usage Analytics
+15.4 | Role Archetype + Seniority Analytics
+
+# [batch:2e] — stories with intra-batch dependencies (max 4)
 # NOTE: 15.5 depends on 15.3 + 15.4; 15.7 depends on 16.1; 16.5 depends on 16.2 + 14.1
 15.5 | Lint Score Trends + insights CLI Command
 15.7 | Pre-Application Checklist Integrated into generate_assets()

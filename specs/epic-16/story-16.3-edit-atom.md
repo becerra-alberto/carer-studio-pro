@@ -110,6 +110,15 @@ This requires the `atom_embeddings` table from `db/migrations/007_atom_embedding
 
 ## Test Definition
 
+### $EDITOR Mocking Strategy
+
+All tests that invoke `edit_atom` must mock the `$EDITOR` subprocess. The recommended pattern:
+
+1. Create a small Python helper script (e.g., `tests/fixtures/mock_editor.py`) that reads a temp file path as `sys.argv[1]`, modifies the JSON content according to an environment variable `MOCK_EDITOR_ACTION` (e.g., `change_text`, `change_type`, `clear_text`, `noop`), and writes the result back.
+2. In each test, set `os.environ["EDITOR"]` to `sys.executable + " tests/fixtures/mock_editor.py"` and `os.environ["MOCK_EDITOR_ACTION"]` to the desired action.
+3. Alternatively, use `unittest.mock.patch("subprocess.run")` to intercept the editor call and directly modify the temp file in the mock's `side_effect` function. This is simpler but less realistic.
+4. For the "no change" test, the mock editor should read the file and exit without writing -- or touch the file without modifying content (to keep mtime unchanged, use `os.utime` to reset it after reading).
+
 ### Unit Tests
 
 - `test_edit_atom_loads_fields` -- Seed an atom. Mock `$EDITOR` with a script that copies the temp file to a known path and exits. Assert the copied JSON contains the five expected fields with correct values.
