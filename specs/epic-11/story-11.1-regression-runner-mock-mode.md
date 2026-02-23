@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: large
-depends_on: ["10.1", "10.2", "9.2"]
+depends_on: ["10.1", "10.2", "9.2", "9.3"]
 batch: 3
 ---
 
@@ -51,12 +51,18 @@ For each golden fixture directory under `tests/golden/<fixture_name>/`:
 
 4. **Run analysis (mock):** In mock mode, skip the LLM call entirely. Use `expected_analysis.json` as the analysis output. Compare field-by-field against the seeded analysis for diff reporting (in mock mode, diffs should be zero).
 
-5. **Run retrieval + reranking:** Call `rank_atoms(conn, analysis_dict)` from `pipeline.retriever` (Phase 2 keyword retriever; Phase 3 hybrid retriever once Epic 9 is done). This is a real computation against the fixture atom set. Compare the resulting atom_id selection and rank order against `expected_selection.json`. Classify:
+5. **Run retrieval + reranking:** Use the same routing logic as `pipeline/generate.py` Stage 3: check if `atom_embeddings` table has any rows. If embeddings exist, call `expand_candidates(conn, analysis_dict)` then `constrained_rerank(expanded, analysis_dict, n_select=12)` from `pipeline.hybrid_retriever`. If no embeddings exist, fall back to `rank_atoms(conn, analysis_dict)` from `pipeline.retriever`. Take the top 12 atoms by score. Compare the resulting atom_id selection and rank order against `expected_selection.json`. Classify:
    - Exact match: `pass`
    - Same atom_ids, different order: `warn` (minor reordering)
    - Atoms added or removed: `fail`
 
 6. **Run composition (mock):** In mock mode, load pre-defined fixture composition responses from `tests/golden/<fixture_name>/mock_resume_response.json` and `mock_cover_letter_response.json`. These substitute for the LLM `compose_resume()` and `compose_cover_letter()` calls. Feed the mock outputs into `lint_outputs()` from `pipeline.linter`.
+
+   **IMPORTANT:** `lint_outputs()` expects an `ApplicationAnalysis` Pydantic model instance (not a dict) as its `analysis` parameter. The regression runner must construct this model from the fixture's `expected_analysis.json` data:
+   ```python
+   from pipeline.models.analysis import ApplicationAnalysis
+   analysis_model = ApplicationAnalysis.model_validate({**analysis_dict, "application_id": application_id})
+   ```
 
 7. **Run linter:** Call `lint_outputs(resume_dict, cover_letter_dict, analysis_model, settings)` from `pipeline.linter`. Compare lint scores against `thresholds.json`:
    - `keyword_coverage >= min_keyword_coverage`
@@ -107,14 +113,15 @@ Fixtures are auto-discovered by scanning `tests/golden/` for subdirectories cont
 
 - **10.1 (Golden Fixture Restructure):** Provides the `tests/golden/<fixture_name>/` directory structure with all required files.
 - **10.2 (Regression DB Migration):** Provides the `regression_runs` and `regression_fixture_results` tables.
-- **9.2 (Hybrid Retriever):** Provides the hybrid retrieval path. Until 9.2 is complete, the regression runner uses the Phase 2 keyword-only `rank_atoms()`.
+- **9.2 (Constrained Reranker):** Provides `constrained_rerank()` for the hybrid retrieval path.
+- **9.3 (Wire Hybrid Retriever):** Provides `ScoredAtom.semantic_similarity_score` field and the routing logic pattern (check `atom_embeddings` count) that the regression runner replicates.
 
 ## Acceptance Criteria
 
 ### AC0: Pre-flight Check
-- **Given** the spec references `pipeline.retriever.rank_atoms`, `pipeline.linter.lint_outputs`, `pipeline.db.migrator.run_migrations`, and `pipeline.llm.load_prompt`
+- **Given** the spec references `pipeline.retriever.rank_atoms`, `pipeline.hybrid_retriever.expand_candidates`, `pipeline.hybrid_retriever.constrained_rerank`, `pipeline.linter.lint_outputs`, `pipeline.db.migrator.run_migrations`, `pipeline.llm.load_prompt`, and `pipeline.models.analysis.ApplicationAnalysis`
 - **When** the developer verifies these imports resolve
-- **Then** all referenced function signatures match the current codebase: `rank_atoms(conn, analysis)`, `lint_outputs(resume, cover_letter, analysis, settings)`, `run_migrations(db_path)`, `load_prompt(name) -> (template, path, hash)`
+- **Then** all referenced function signatures match the current codebase: `rank_atoms(conn, analysis)`, `expand_candidates(conn, analysis, top_k=40)`, `constrained_rerank(candidates, analysis, n_select, ...)`, `lint_outputs(resume, cover_letter, analysis_model, settings)` (note: `analysis` parameter is an `ApplicationAnalysis` Pydantic model, not a dict), `run_migrations(db_path)`, `load_prompt(name) -> (template, path, hash)`
 
 ### AC1: Mock Mode All-PASS on 3 Fixtures
 - **Given** 3 golden fixtures exist with consistent expected outputs

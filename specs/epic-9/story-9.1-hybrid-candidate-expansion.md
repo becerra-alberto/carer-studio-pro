@@ -59,6 +59,21 @@ Computes cosine similarity between two numpy float32 vectors. Returns 0.0 if eit
 
 Atom embeddings are stored as raw float32 BLOBs in `atom_embeddings.embedding`. Deserialize with `np.frombuffer(blob, dtype=np.float32)`. The query embedding is generated at retrieval time using `sentence-transformers` and is not persisted (FR-4 stores JD embeddings separately; this story generates a transient query vector).
 
+### Populating role_id and strength_score on ScoredAtom
+
+The existing `rank_atoms()` function does not query `role_id` or `strength_score` from the `atoms` table. Both fields are required by the constrained reranker (Story 9.2):
+- `role_id` is used for the diversity constraint (`max_per_role`).
+- `strength_score` is used for impact scoring (replaces the hardcoded 0.5 baseline).
+
+The `expand_candidates()` function MUST populate these fields when constructing `ScoredAtom` instances for the semantic path. For the keyword path (which delegates to `rank_atoms()`), the function must enrich the returned `ScoredAtom` instances by querying `role_id` and `strength_score` from the `atoms` table and creating new `ScoredAtom` instances with these fields set.
+
+Additionally, the `ScoredAtom` dataclass in `pipeline/retriever.py` must be extended with a `strength_score` field:
+```python
+strength_score: float | None = None  # NEW: from atoms.strength_score column
+```
+
+And `rank_atoms()` must be updated to query `role_id` and `strength_score` from the atoms table and populate them on the returned `ScoredAtom` instances.
+
 ### Import Dependencies
 
 - `pipeline.retriever.rank_atoms` and `pipeline.retriever.ScoredAtom` -- reuse existing keyword scoring.
@@ -113,4 +128,5 @@ This function is read-only. It queries `atoms`, `atom_embeddings`, and `applicat
 
 ## Files to Create/Modify
 - `pipeline/hybrid_retriever.py` --- Hybrid retrieval module with `expand_candidates()`, `cosine_similarity()`, semantic path, keyword path, and union logic (create)
+- `pipeline/retriever.py` --- Add `strength_score: float | None = None` field to `ScoredAtom` dataclass; update `rank_atoms()` to query `role_id` and `strength_score` from the `atoms` table and populate them on returned `ScoredAtom` instances (modify)
 - `tests/unit/test_hybrid_retriever.py` --- Unit tests for candidate expansion: semantic, keyword, union, dedup, configurability (create)

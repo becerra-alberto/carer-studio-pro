@@ -18,6 +18,7 @@
 9.2 | Deterministic Constrained Reranker
 
 # [batch:3] — pipeline integration, regression runner, server infrastructure
+# NOTE: 11.1 depends on 9.3 (intra-batch dependency); Ralph must sequence 9.3 before 11.1
 9.3 | Wire Hybrid Retriever into Generate Pipeline and Update HITL Gate B
 11.1 | Regression Runner Mock Mode
 11.2 | Regression CLI Commands

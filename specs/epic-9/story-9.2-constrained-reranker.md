@@ -41,12 +41,14 @@ For each candidate atom, compute a composite score from weighted components:
 
 1. **keyword_coverage** -- `keyword_coverage_score * rubric["keyword_coverage"]` (from existing `rank_atoms` output)
 2. **domain_fit** -- `domain_fit_score * rubric["domain_fit"]`
-3. **impact** -- `impact_score * rubric["impact"]` (uses `strength_score` from atom when available, baseline 0.5 otherwise)
+3. **impact** -- `impact_component * rubric["impact"]`, where `impact_component = atom.strength_score if atom.strength_score is not None else 0.5` (Note: `strength_score` is a NEW field on `ScoredAtom` added in Story 9.1, populated from `atoms.strength_score` column in the DB. Existing `impact_score` on `ScoredAtom` is the already-weighted value from `rank_atoms()`; for the reranker's composite score, use the raw `strength_score` before weighting.)
 4. **leadership** -- `leadership_score * rubric["leadership"]`
 5. **semantic_similarity** -- `semantic_similarity_score * semantic_weight` (default 0.20)
-6. **recency** -- apply `recency_multiplier` as a post-weight multiplier on the total
+6. **recency** -- apply `recency_multiplier` as a post-weight multiplier on the total (Note: `recency_multiplier` defaults to 0.5 when not set by `rank_atoms()`. Since `rank_atoms()` currently does not compute recency, all atoms will have the same multiplier of 0.5, which preserves relative ranking. When recency is implemented in a future phase, this multiplier will differentiate atoms.)
 
 The rubric weights from the analysis are used for the keyword/domain/impact/leadership components. The `semantic_weight` (default 0.20) is applied independently. The raw rubric weights are used as-is from the analysis; semantic similarity is an additive sixth signal, not a replacement for any existing weight.
+
+**IMPORTANT:** The `role_id` field on `ScoredAtom` (needed for the diversity constraint below) is populated by Story 9.1's `expand_candidates()` function, which queries it from the `atoms` table. Atoms that come through the keyword path via `rank_atoms()` are enriched with `role_id` by `expand_candidates()` before being passed to this function.
 
 ### Greedy Set-Cover Algorithm (DD-5)
 

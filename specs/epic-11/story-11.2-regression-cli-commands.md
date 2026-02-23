@@ -25,10 +25,12 @@ Add two new CLI entry functions following the established pattern in `pipeline/c
 - DB connection via `pipeline.db.migrator.get_connection` and `run_migrations`
 - Lazy imports inside the function body (consistent with existing `ingest_artifacts`, `analyze_jd`, `generate_assets`)
 
-#### `run_regressions` CLI Entry
+#### `run_regressions_cli` CLI Entry
+
+**IMPORTANT:** The CLI function is named `run_regressions_cli` (not `run_regressions`) to avoid shadowing `pipeline.regression.run_regressions` when imported inside the function body. This follows the pattern established by `build_embeddings_cli` (Story 8.4).
 
 ```python
-def run_regressions(argv: list[str] | None = None) -> None:
+def run_regressions_cli(argv: list[str] | None = None) -> None:
 ```
 
 **Arguments:**
@@ -47,7 +49,7 @@ def run_regressions(argv: list[str] | None = None) -> None:
 
 **pyproject.toml entry:**
 ```toml
-run-regressions = "pipeline.cli:run_regressions"
+run-regressions = "pipeline.cli:run_regressions_cli"
 ```
 
 #### `show_regression_report` CLI Entry
@@ -88,7 +90,7 @@ Both commands follow the same error-exit pattern as existing CLI commands:
 - **Then** all referenced functions exist with signatures matching the current codebase and story 11.1
 
 ### AC1: run-regressions --help
-- **Given** the `run-regressions` CLI entry is registered in `pyproject.toml`
+- **Given** the `run-regressions` CLI entry is registered in `pyproject.toml` pointing to `pipeline.cli:run_regressions_cli`
 - **When** `run-regressions --help` is invoked
 - **Then** the help output shows `--fixture`, `--live`, `--db`, and `--debug` options with descriptions
 
@@ -116,13 +118,13 @@ Both commands follow the same error-exit pattern as existing CLI commands:
 
 ### Unit Tests (`tests/unit/test_cli.py` -- modify)
 
-- `test_run_regressions_help` -- Invoke `run_regressions(["--help"])` via `SystemExit` catch. Assert exit code 0. Assert `--fixture`, `--live`, `--db`, `--debug` appear in captured output.
+- `test_run_regressions_help` -- Invoke `run_regressions_cli(["--help"])` via `SystemExit` catch. Assert exit code 0. Assert `--fixture`, `--live`, `--db`, `--debug` appear in captured output.
 - `test_show_report_help` -- Invoke `show_regression_report(["--help"])` via `SystemExit` catch. Assert exit code 0. Assert `--report_id`, `--db`, `--debug` appear in captured output.
-- `test_run_mock_mode` -- Mock `pipeline.regression.run_regressions` to return a successful result dict. Call the CLI function with `["--db", temp_db_path]`. Assert the mock was called with `fixture_names=None, live=False, db_path=temp_db_path`. Assert exit code 0.
+- `test_run_mock_mode` -- Mock `pipeline.regression.run_regressions` to return a successful result dict. Call the CLI function `run_regressions_cli` with `["--db", temp_db_path]`. Assert the mock was called with `fixture_names=None, live=False, db_path=temp_db_path`. Assert exit code 0.
 - `test_show_report` -- Seed a `regression_runs` row in a temp DB. Call `show_regression_report(["--report_id", run_id, "--db", temp_db_path])`. Assert stdout contains the fixture names and overall status from the seeded row.
 - `test_missing_report_id` -- Call `show_regression_report(["--report_id", "nonexistent-uuid", "--db", temp_db_path])`. Assert exit code 1 and stderr contains "not found".
 
 ## Files to Create/Modify
-- `pipeline/cli.py` -- Add `run_regressions` and `show_regression_report` CLI entry functions (modify)
-- `pyproject.toml` -- Add `run-regressions` and `show-regression-report` script entries (modify)
+- `pipeline/cli.py` -- Add `run_regressions_cli` and `show_regression_report` CLI entry functions (modify)
+- `pyproject.toml` -- Add `run-regressions = "pipeline.cli:run_regressions_cli"` and `show-regression-report = "pipeline.cli:show_regression_report"` script entries (modify)
 - `tests/unit/test_cli.py` -- Add tests for both new CLI commands (modify)

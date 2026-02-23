@@ -131,11 +131,11 @@ def pin_prompts(
 
 ### CLI Commands
 
-#### `diff_regression_reports` CLI
+#### `diff_regression_reports_cli` CLI
 
-Add to `pipeline/cli.py`:
+Add to `pipeline/cli.py`. Named `_cli` suffix to avoid shadowing `pipeline.regression.diff_regression_reports` when imported inside the function body:
 ```python
-def diff_regression_reports(argv: list[str] | None = None) -> None:
+def diff_regression_reports_cli(argv: list[str] | None = None) -> None:
 ```
 
 **Arguments:**
@@ -146,14 +146,14 @@ def diff_regression_reports(argv: list[str] | None = None) -> None:
 
 **pyproject.toml entry:**
 ```toml
-diff-regression-reports = "pipeline.cli:diff_regression_reports"
+diff-regression-reports = "pipeline.cli:diff_regression_reports_cli"
 ```
 
-#### `pin_prompts` CLI
+#### `pin_prompts_cli` CLI
 
-Add to `pipeline/cli.py`:
+Add to `pipeline/cli.py`. Named `_cli` suffix to avoid shadowing `pipeline.regression.pin_prompts` when imported inside the function body:
 ```python
-def pin_prompts(argv: list[str] | None = None) -> None:
+def pin_prompts_cli(argv: list[str] | None = None) -> None:
 ```
 
 **Arguments:**
@@ -163,7 +163,7 @@ def pin_prompts(argv: list[str] | None = None) -> None:
 
 **pyproject.toml entry:**
 ```toml
-pin-prompts = "pipeline.cli:pin_prompts"
+pin-prompts = "pipeline.cli:pin_prompts_cli"
 ```
 
 ### Prompt Version Resolution
@@ -226,6 +226,6 @@ The function `pipeline.llm.load_prompt(name)` returns `(template, path, hash)`. 
 
 ## Files to Create/Modify
 - `pipeline/regression.py` -- Add `diff_regression_reports()` and `pin_prompts()` functions (modify)
-- `pipeline/cli.py` -- Add `diff_regression_reports` and `pin_prompts` CLI entry functions (modify)
-- `pyproject.toml` -- Add `diff-regression-reports` and `pin-prompts` script entries (modify)
+- `pipeline/cli.py` -- Add `diff_regression_reports_cli` and `pin_prompts_cli` CLI entry functions (modify)
+- `pyproject.toml` -- Add `diff-regression-reports = "pipeline.cli:diff_regression_reports_cli"` and `pin-prompts = "pipeline.cli:pin_prompts_cli"` script entries (modify)
 - `tests/unit/test_regression.py` -- Add diff and pinning tests (modify)

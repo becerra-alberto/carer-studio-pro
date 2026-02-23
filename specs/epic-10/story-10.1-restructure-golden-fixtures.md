@@ -109,6 +109,25 @@ tests/golden/
 
 All atom_ids in new fixtures use the `em-NNN` prefix for engineering_manager and `sc-NNN` prefix for staff_consultant to avoid collision with existing `golden-NNN` IDs.
 
+### Mock composition response validation (CRITICAL)
+
+All `mock_resume_response.json` and `mock_cover_letter_response.json` files MUST produce valid output when validated against the Pydantic models `pipeline.models.composition.ResumeJSON` and `pipeline.models.composition.CoverLetterJSON` respectively. The regression runner (Story 11.1) feeds these mock responses into `lint_outputs()`, which operates on the raw dict structure. If the mock responses don't conform to the expected schema, the regression runner will fail.
+
+Required structure for `mock_resume_response.json`:
+- `header` with `name`, `email`, `phone`, `location`, `linkedin_url`
+- `summary` with `text` and `atom_ids` (list of atom_ids from the fixture's atoms.json top-12)
+- `experiences` with `company`, `title`, `start_date`, `end_date`, `location`, `bullets` (each with `text`, `atom_ids`, `keywords_covered`)
+- `skills` with `categories` (each with `category`, `skills` list) and `atom_ids`
+- `education` list
+
+Required structure for `mock_cover_letter_response.json`:
+- `recipient` with `company`, `name`, `title`
+- `opening` with `text` and `atom_ids`
+- `body_paragraphs` (>= 2) each with `text`, `must_haves_addressed`, `atom_ids`
+- `closing` with `text` and `atom_ids`
+
+Every `atom_ids` field must reference atom_ids that exist in the fixture's `expected_selection.json` top-N.
+
 ## Acceptance Criteria
 
 ### AC1: Pre-flight check
