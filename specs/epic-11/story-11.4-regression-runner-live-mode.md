@@ -2,7 +2,7 @@
 id: "11.4"
 epic: 11
 title: "Regression Runner: Live Mode"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: medium
 estimation: small

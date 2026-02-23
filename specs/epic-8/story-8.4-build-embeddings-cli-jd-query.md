@@ -2,7 +2,7 @@
 id: "8.4"
 epic: 8
 title: "build_embeddings CLI and JD Query Embedding"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: high
 estimation: small

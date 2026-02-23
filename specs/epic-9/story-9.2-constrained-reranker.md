@@ -2,7 +2,7 @@
 id: "9.2"
 epic: 9
 title: "Deterministic Constrained Reranker"
-status: pending
+status: done
 source_prd: "tasks/prd-phase3-retrieval-regression.md"
 priority: critical
 estimation: medium
