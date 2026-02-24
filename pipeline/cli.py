@@ -1118,6 +1118,43 @@ def status_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def insights_cli(argv: list[str] | None = None) -> None:
+    """Display analytics insights including low-traction pattern warnings."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="insights",
+        description="Display analytics insights: archetype distribution, "
+        "application status summary, and low-traction pattern warnings.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.insights import format_insights_report
+
+        print(format_insights_report(conn))
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
