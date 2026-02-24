@@ -1288,6 +1288,68 @@ def update_status_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def retire_atom_cli(argv: list[str] | None = None) -> None:
+    """Retire an atom, excluding it from future retrieval."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="retire-atom",
+        description="Retire an atom so it is excluded from retrieval. "
+        "Historical run data and provenance are preserved.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--atom-id",
+        required=True,
+        dest="atom_id",
+        help="UUID of the atom to retire",
+    )
+    parser.add_argument(
+        "--reason",
+        default=None,
+        help="Optional human-readable reason for retirement",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import retire_atom
+
+        # Fetch text preview before retiring
+        row = conn.execute(
+            "SELECT text_canonical FROM atoms WHERE atom_id = ?",
+            (args.atom_id,),
+        ).fetchone()
+        if row is None:
+            print(f"Error: Atom not found: {args.atom_id}", file=sys.stderr)
+            sys.exit(1)
+
+        text_preview = row[0][:80] if row[0] else ""
+        retire_atom(conn, args.atom_id, reason=args.reason)
+        print(f"Atom {args.atom_id} retired: {text_preview}...")
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
