@@ -9,6 +9,8 @@ Tests cover:
     determinism, and composite score calculation correctness.
   Warm index (Story 14.4): session-persistent model + matrix caching,
     staleness detection, retirement-aware invalidation, and disable mode.
+  Enrichment (Story 3.3): prefer_enriched flag substitutes enriched text into
+    ScoredAtom, enrichment bonus applied in reranking.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import numpy as np
 import pytest
 
 from pipeline.hybrid_retriever import (
+    ENRICHMENT_BONUS,
     _compute_composite_score,
     _warm_index,
     constrained_rerank,
@@ -1186,3 +1189,266 @@ class TestWarmIndex:
             expand_candidates(temp_db, analysis)
             # Staleness detected via count change → full reload
             assert mock_cls.call_count == 2
+
+
+# ---------------------------------------------------------------------------
+# Helpers — Enrichment tests (Story 3.3)
+# ---------------------------------------------------------------------------
+
+ENRICH_NOW = "2026-02-24T00:00:00"
+
+
+def _insert_enrichment(
+    conn: sqlite3.Connection,
+    atom_id: str,
+    enriched_text: str,
+    score_overall: float = 4.0,
+    gap_labels: list | None = None,
+) -> None:
+    """Insert an enriched_atoms row for the given atom_id."""
+    conn.execute(
+        """
+        INSERT INTO enriched_atoms
+            (enrichment_id, atom_id, enriched_text, enrichment_version,
+             provider_name, model_id,
+             score_technical_depth, score_commercial_relevance,
+             score_seniority_signal, score_evidence_quality, score_clarity,
+             score_overall, gap_labels, transformations_applied,
+             support_flags, metric_placeholders,
+             review_verdict, review_reasons,
+             created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            _uuid(),
+            atom_id,
+            enriched_text,
+            "v1",
+            "claude",
+            "claude-opus-4-6",
+            3.5, 4.0, 4.0, 4.5, 4.0,
+            score_overall,
+            json.dumps(gap_labels or []),
+            "[]", "[]", "[]",
+            "passed", "[]",
+            ENRICH_NOW, ENRICH_NOW,
+        ),
+    )
+    conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# Tests — Enrichment (Story 3.3)
+# ---------------------------------------------------------------------------
+
+
+class TestPreferEnriched:
+    """Tests for prefer_enriched flag in expand_candidates and enrichment bonus."""
+
+    @pytest.fixture(autouse=True)
+    def _reset_warm_index(self):
+        _warm_index.invalidate()
+        yield
+        _warm_index.invalidate()
+
+    def _expand_with_keywords_only(self, conn, analysis, monkeypatch, prefer_enriched=True):
+        """Helper: expand_candidates with warm index disabled and zero embedding (no semantic path)."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        zero_vec = np.zeros(384, dtype=np.float32)
+        with patch(
+            "pipeline.hybrid_retriever._build_query_embedding",
+            return_value=zero_vec,
+        ):
+            return expand_candidates(conn, analysis, prefer_enriched=prefer_enriched)
+
+    def test_prefer_enriched_substitutes_text_canonical(self, temp_db, monkeypatch):
+        """AC5: prefer_enriched=True → enriched atom has text_canonical=enriched_text, raw_text=original."""
+        # Insert atom with keyword match
+        aid = _insert_atom(
+            temp_db,
+            text_canonical="Built Python API serving 1M requests/day",
+            domain_tags=["backend"],
+            tool_tags=["python"],
+        )
+        _insert_enrichment(temp_db, aid, "Engineered high-throughput Python API handling 1M req/day with 50ms p99")
+
+        analysis = _make_expansion_analysis(keywords=["python"])
+        result = self._expand_with_keywords_only(temp_db, analysis, monkeypatch)
+
+        matched = [a for a in result if a.atom_id == aid]
+        assert len(matched) == 1
+        atom = matched[0]
+        assert atom.text_canonical == "Engineered high-throughput Python API handling 1M req/day with 50ms p99"
+        assert atom.raw_text == "Built Python API serving 1M requests/day"
+
+    def test_prefer_enriched_false_no_substitution(self, temp_db, monkeypatch):
+        """AC5: prefer_enriched=False → text_canonical unchanged, raw_text=None."""
+        original_text = "Built Python API serving 1M requests/day"
+        aid = _insert_atom(
+            temp_db,
+            text_canonical=original_text,
+            tool_tags=["python"],
+        )
+        _insert_enrichment(temp_db, aid, "Engineered high-throughput Python API")
+
+        analysis = _make_expansion_analysis(keywords=["python"])
+        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        zero_vec = np.zeros(384, dtype=np.float32)
+        with patch(
+            "pipeline.hybrid_retriever._build_query_embedding",
+            return_value=zero_vec,
+        ):
+            result = expand_candidates(temp_db, analysis, prefer_enriched=False)
+
+        matched = [a for a in result if a.atom_id == aid]
+        assert len(matched) == 1
+        atom = matched[0]
+        assert atom.text_canonical == original_text
+        assert atom.raw_text is None
+
+    def test_atom_without_enrichment_has_raw_text_none(self, temp_db, monkeypatch):
+        """AC5: atoms without enrichment records have raw_text=None after expansion."""
+        aid = _insert_atom(
+            temp_db,
+            text_canonical="Managed cloud infrastructure",
+            tool_tags=["aws"],
+        )
+        # No enrichment inserted
+
+        analysis = _make_expansion_analysis(keywords=["aws"])
+        result = self._expand_with_keywords_only(temp_db, analysis, monkeypatch)
+
+        matched = [a for a in result if a.atom_id == aid]
+        assert len(matched) == 1
+        assert matched[0].raw_text is None
+        assert matched[0].text_canonical == "Managed cloud infrastructure"
+
+    def test_missing_enriched_atoms_table_no_crash(self, monkeypatch):
+        """AC7: If enriched_atoms table does not exist, expand_candidates does not crash."""
+        # Create a DB without enriched_atoms table (pre-migration state)
+        conn = sqlite3.connect(":memory:")
+        # Apply only schema up to atoms table (manually, no migrations)
+        conn.executescript("""
+            CREATE TABLE atoms (
+                atom_id TEXT PRIMARY KEY,
+                atom_type TEXT NOT NULL DEFAULT 'achievement',
+                text_canonical TEXT NOT NULL DEFAULT '',
+                domain_tags TEXT DEFAULT '[]',
+                tool_tags TEXT DEFAULT '[]',
+                role_id TEXT,
+                strength_score REAL,
+                review_status TEXT NOT NULL DEFAULT 'accepted',
+                retirement_status TEXT,
+                created_at TEXT NOT NULL DEFAULT '2026-01-01',
+                updated_at TEXT NOT NULL DEFAULT '2026-01-01'
+            );
+            CREATE TABLE atom_embeddings (
+                embedding_id TEXT PRIMARY KEY,
+                atom_id TEXT,
+                embedding BLOB,
+                text_canonical_hash TEXT,
+                model_version TEXT,
+                generated_at TEXT
+            );
+        """)
+        conn.execute(
+            "INSERT INTO atoms (atom_id, text_canonical, review_status) VALUES (?, ?, ?)",
+            (_uuid(), "Python data engineering", "accepted"),
+        )
+        conn.commit()
+
+        analysis = _make_expansion_analysis(keywords=["python"])
+        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        zero_vec = np.zeros(384, dtype=np.float32)
+        with patch(
+            "pipeline.hybrid_retriever._build_query_embedding",
+            return_value=zero_vec,
+        ):
+            result = expand_candidates(conn, analysis, prefer_enriched=True)
+
+        # No crash; enriched_atoms table missing is handled gracefully
+        assert isinstance(result, list)
+        # raw_text is None for all atoms (no enrichment table)
+        for atom in result:
+            assert atom.raw_text is None
+
+    def test_enrichment_bonus_applied_in_constrained_rerank(self):
+        """AC6: Atom with raw_text set (has enrichment) ranks higher than identical non-enriched atom."""
+        # Two atoms with the same composite score — only difference is raw_text
+        enriched_atom = ScoredAtom(
+            atom_id="atom-enriched",
+            atom_type="achievement",
+            text_canonical="Enriched text for this atom",
+            raw_text="Original text before enrichment",
+            keyword_coverage_score=0.5,
+            domain_fit_score=0.5,
+            strength_score=0.5,
+            recency_multiplier=0.5,
+        )
+        plain_atom = ScoredAtom(
+            atom_id="atom-plain",
+            atom_type="achievement",
+            text_canonical="Plain text for this atom",
+            raw_text=None,
+            keyword_coverage_score=0.5,
+            domain_fit_score=0.5,
+            strength_score=0.5,
+            recency_multiplier=0.5,
+        )
+
+        analysis = _make_rerank_analysis()
+        result = constrained_rerank([plain_atom, enriched_atom], analysis, n_select=2)
+
+        # Both selected; enriched atom should be ranked first due to bonus
+        assert len(result) == 2
+        assert result[0].atom_id == "atom-enriched"
+        assert result[1].atom_id == "atom-plain"
+
+    def test_enrichment_bonus_value_is_correct(self):
+        """ENRICHMENT_BONUS constant is 0.05 as specified."""
+        assert ENRICHMENT_BONUS == pytest.approx(0.05)
+
+    def test_enrichment_bonus_added_to_composite_score_in_rerank(self):
+        """Enriched atom score in reranking is base_score + ENRICHMENT_BONUS."""
+        # Atom with enrichment, score such that base + bonus > unenriched base
+        base_score_enriched = 0.30  # computed from these inputs
+        # Manually compute: all weights * scores * recency
+        # kw=0.5*0.4=0.2, domain=0.5*0.2=0.1, impact=0.5*0.3=0.15, lead=0.0, sem=0.0
+        # weighted_sum=0.45, * recency=1.0 = 0.45
+        # + ENRICHMENT_BONUS = 0.50
+        enriched = ScoredAtom(
+            atom_id="atom-a",
+            atom_type="achievement",
+            text_canonical="enriched text",
+            raw_text="original",
+            keyword_coverage_score=0.5,
+            domain_fit_score=0.5,
+            strength_score=0.5,
+            leadership_score=0.0,
+            semantic_similarity_score=0.0,
+            recency_multiplier=1.0,
+        )
+        plain = ScoredAtom(
+            atom_id="atom-b",
+            atom_type="achievement",
+            text_canonical="plain text",
+            raw_text=None,
+            keyword_coverage_score=0.5,
+            domain_fit_score=0.5,
+            strength_score=0.5,
+            leadership_score=0.0,
+            semantic_similarity_score=0.0,
+            recency_multiplier=1.0,
+        )
+
+        rubric = {"keyword_coverage": 0.4, "domain_fit": 0.2, "impact": 0.3, "leadership": 0.1}
+        base = _compute_composite_score(enriched, rubric, semantic_weight=0.0)
+        base_plain = _compute_composite_score(plain, rubric, semantic_weight=0.0)
+
+        # Both have same base score
+        assert base == pytest.approx(base_plain)
+
+        # After reranking, enriched ranks first
+        analysis = _make_rerank_analysis()
+        result = constrained_rerank([plain, enriched], analysis, n_select=2)
+        assert result[0].atom_id == "atom-a"

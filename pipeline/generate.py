@@ -601,14 +601,14 @@ def run_generation_pipeline(
 
         def _compose_resume_task():
             t0 = time.monotonic()
-            obj = compose_resume(analysis_dict, atoms_dicts, claude_cli=claude_cli)
+            obj = compose_resume(analysis_dict, atoms_dicts, conn=conn, claude_cli=claude_cli)
             elapsed = int((time.monotonic() - t0) * 1000)
             return obj, elapsed
 
         def _compose_cover_letter_task():
             t0 = time.monotonic()
             obj = compose_cover_letter(
-                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+                analysis_dict, cl_atoms_dicts, conn=conn, claude_cli=claude_cli
             )
             elapsed = int((time.monotonic() - t0) * 1000)
             return obj, elapsed
@@ -628,7 +628,7 @@ def run_generation_pipeline(
             current_stage = "composition_resume"
             t0 = time.monotonic()
             resume_obj = compose_resume(
-                analysis_dict, atoms_dicts, claude_cli=claude_cli
+                analysis_dict, atoms_dicts, conn=conn, claude_cli=claude_cli
             )
             timing["composition_resume_ms"] = int(
                 (time.monotonic() - t0) * 1000
@@ -637,7 +637,7 @@ def run_generation_pipeline(
             current_stage = "composition_cover_letter"
             t0 = time.monotonic()
             cl_obj = compose_cover_letter(
-                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+                analysis_dict, cl_atoms_dicts, conn=conn, claude_cli=claude_cli
             )
             timing["composition_cover_letter_ms"] = int(
                 (time.monotonic() - t0) * 1000

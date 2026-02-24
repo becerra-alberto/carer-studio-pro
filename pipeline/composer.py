@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sqlite3
 from dataclasses import dataclass, field
 from typing import Any, Union
 
@@ -26,7 +27,10 @@ from .models.composition import CoverLetterJSON, ResumeJSON
 logger = logging.getLogger(__name__)
 
 COVER_LETTER_COMPOSER_PROMPT = "cover_letter_composer_v1.md"
+COVER_LETTER_COMPOSER_PROMPT_V2 = "cover_letter_composer_v2.md"
 RESUME_COMPOSER_PROMPT = "resume_composer_v1.md"
+RESUME_COMPOSER_PROMPT_V2 = "resume_composer_v2.md"
+CAREER_WRITING_PRINCIPLES_PROMPT = "career_writing_principles_v1.md"
 REPAIR_PROMPT = "repair_v1.md"
 
 
@@ -278,10 +282,81 @@ def _validate_cover_letter(
     return cover_letter, None
 
 
+def _build_enriched_atoms_payload(
+    conn: sqlite3.Connection | None,
+    atoms: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Build enriched_atoms_json payload and determine if any enrichments exist.
+
+    For each atom in the selection, queries the enriched_atoms table for the
+    most recent enrichment record. Returns a payload list and a bool indicating
+    whether any atom has enrichment data.
+
+    If conn is None or the enriched_atoms table does not exist, returns the
+    original atoms list unchanged and has_any=False for v1 fallback.
+
+    Args:
+        conn: Open SQLite connection, or None (triggers v1 fallback).
+        atoms: Selected atom dicts with atom_id, text_canonical, atom_type, etc.
+
+    Returns:
+        Tuple of (enriched_atoms_json, has_any_enrichment).
+    """
+    if conn is None:
+        return atoms, False
+
+    atom_ids = [a["atom_id"] for a in atoms if "atom_id" in a]
+    if not atom_ids:
+        return atoms, False
+
+    try:
+        placeholders = ",".join("?" * len(atom_ids))
+        rows = conn.execute(
+            f"""
+            SELECT atom_id, enriched_text, score_overall, gap_labels
+            FROM enriched_atoms
+            WHERE atom_id IN ({placeholders})
+            ORDER BY created_at DESC
+            """,
+            atom_ids,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        # Table doesn't exist — pre-Phase 4.5 install, fall back to v1
+        return atoms, False
+
+    # Keep most recent enrichment per atom_id (rows are DESC by created_at)
+    enrichment_by_id: dict[str, dict[str, Any]] = {}
+    for atom_id, enriched_text, score_overall, gap_labels_json in rows:
+        if atom_id not in enrichment_by_id:
+            enrichment_by_id[atom_id] = {
+                "enriched_text": enriched_text,
+                "quality_score": score_overall,
+                "gap_labels": json.loads(gap_labels_json) if gap_labels_json else [],
+            }
+
+    has_any_enrichment = bool(enrichment_by_id)
+
+    enriched_payload: list[dict[str, Any]] = []
+    for atom in atoms:
+        atom_id = atom.get("atom_id", "")
+        enrichment = enrichment_by_id.get(atom_id)
+        enriched_payload.append({
+            "atom_id": atom_id,
+            "text": atom.get("text_canonical", ""),
+            "enriched_text": enrichment["enriched_text"] if enrichment else None,
+            "atom_type": atom.get("atom_type", ""),
+            "quality_score": enrichment["quality_score"] if enrichment else None,
+            "gap_labels": enrichment["gap_labels"] if enrichment else [],
+        })
+
+    return enriched_payload, has_any_enrichment
+
+
 def compose_resume(
     analysis: dict[str, Any],
     atoms: list[dict[str, Any]],
     *,
+    conn: sqlite3.Connection | None = None,
     distinct_role_count: int = 1,
     claude_cli: str | None = None,
 ) -> ResumeJSON:
@@ -295,6 +370,9 @@ def compose_resume(
     Args:
         analysis: Confirmed application_analysis dict.
         atoms: Selected atom dicts with atom_id, text_canonical, atom_type, etc.
+        conn: Optional SQLite connection for querying enriched_atoms. When
+            provided and enrichments exist, the v2 prompt is used. When None or
+            no enrichments exist, falls back to v1 prompt and behavior.
         distinct_role_count: Number of distinct roles represented in the atom set.
         claude_cli: Optional path to the claude CLI binary (for testing).
 
@@ -306,19 +384,38 @@ def compose_resume(
         LLMInvocationError: If the claude -p subprocess exits with a non-zero code.
         LLMParseError: If the LLM output cannot be parsed as valid JSON.
     """
-    _, _, prompt_hash = load_prompt(RESUME_COMPOSER_PROMPT)
     selection_ids = {a["atom_id"] for a in atoms if "atom_id" in a}
 
-    logger.info(
-        "Invoking resume composer: company=%s",
-        analysis.get("company", "<unknown>"),
-    )
-    raw_result = invoke(
-        RESUME_COMPOSER_PROMPT,
-        {
+    enriched_payload, has_enrichment = _build_enriched_atoms_payload(conn, atoms)
+
+    if has_enrichment:
+        prompt_file = RESUME_COMPOSER_PROMPT_V2
+        principles_text, _, _ = load_prompt(CAREER_WRITING_PRINCIPLES_PROMPT)
+        invoke_vars: dict[str, Any] = {
+            "analysis_json": json.dumps(analysis),
+            "enriched_atoms_json": json.dumps(enriched_payload),
+            "role_archetype": analysis.get("role_archetype", ""),
+            "seniority_level": analysis.get("seniority_level", ""),
+            "career_writing_principles": principles_text,
+            "distinct_role_count": str(distinct_role_count),
+        }
+    else:
+        prompt_file = RESUME_COMPOSER_PROMPT
+        invoke_vars = {
             "analysis_json": json.dumps(analysis),
             "atoms_json": json.dumps(atoms),
-        },
+        }
+
+    _, _, prompt_hash = load_prompt(prompt_file)
+
+    logger.info(
+        "Invoking resume composer: company=%s prompt=%s",
+        analysis.get("company", "<unknown>"),
+        prompt_file,
+    )
+    raw_result = invoke(
+        prompt_file,
+        invoke_vars,
         claude_cli=claude_cli,
         json_schema=ResumeJSON.model_json_schema(),
     )
@@ -365,6 +462,7 @@ def compose_cover_letter(
     analysis: dict[str, Any],
     atoms: list[dict[str, Any]],
     *,
+    conn: sqlite3.Connection | None = None,
     claude_cli: str | None = None,
 ) -> CoverLetterJSON:
     """Compose a schema-validated cover letter JSON from confirmed JD analysis and atoms.
@@ -378,6 +476,9 @@ def compose_cover_letter(
         analysis: Confirmed application_analysis dict. Must contain 'must_haves' list
                   and 'company' for logging.
         atoms: Selected atom dicts with atom_id, text_canonical, atom_type, etc.
+        conn: Optional SQLite connection for querying enriched_atoms. When
+            provided and enrichments exist, the v2 prompt is used. When None or
+            no enrichments exist, falls back to v1 prompt and behavior.
         claude_cli: Optional path to the claude CLI binary (for testing).
 
     Returns:
@@ -389,20 +490,38 @@ def compose_cover_letter(
         LLMInvocationError: If the claude -p subprocess exits with a non-zero code.
         LLMParseError: If the LLM output cannot be parsed as valid JSON.
     """
-    _, _, prompt_hash = load_prompt(COVER_LETTER_COMPOSER_PROMPT)
     selection_ids = {a["atom_id"] for a in atoms if "atom_id" in a}
     must_haves = analysis.get("must_haves", [])
 
-    logger.info(
-        "Invoking cover letter composer: company=%s",
-        analysis.get("company", "<unknown>"),
-    )
-    raw_result = invoke(
-        COVER_LETTER_COMPOSER_PROMPT,
-        {
+    enriched_payload, has_enrichment = _build_enriched_atoms_payload(conn, atoms)
+
+    if has_enrichment:
+        prompt_file = COVER_LETTER_COMPOSER_PROMPT_V2
+        principles_text, _, _ = load_prompt(CAREER_WRITING_PRINCIPLES_PROMPT)
+        invoke_vars: dict[str, Any] = {
+            "analysis_json": json.dumps(analysis),
+            "enriched_atoms_json": json.dumps(enriched_payload),
+            "role_archetype": analysis.get("role_archetype", ""),
+            "seniority_level": analysis.get("seniority_level", ""),
+            "career_writing_principles": principles_text,
+        }
+    else:
+        prompt_file = COVER_LETTER_COMPOSER_PROMPT
+        invoke_vars = {
             "analysis_json": json.dumps(analysis),
             "atoms_json": json.dumps(atoms),
-        },
+        }
+
+    _, _, prompt_hash = load_prompt(prompt_file)
+
+    logger.info(
+        "Invoking cover letter composer: company=%s prompt=%s",
+        analysis.get("company", "<unknown>"),
+        prompt_file,
+    )
+    raw_result = invoke(
+        prompt_file,
+        invoke_vars,
         claude_cli=claude_cli,
         json_schema=CoverLetterJSON.model_json_schema(),
     )

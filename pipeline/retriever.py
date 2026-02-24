@@ -52,6 +52,7 @@ class ScoredAtom:
     keywords_covered: list[str] = field(default_factory=list)
     strength_score: float | None = None
     semantic_similarity_score: float = 0.0
+    raw_text: str | None = None
 
 
 @dataclass(frozen=True)
