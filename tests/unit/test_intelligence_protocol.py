@@ -338,11 +338,11 @@ def test_csp_model_default_no_flag():
 
 
 def test_csp_latency_recorded():
-    """After invoke(), last_result() must have latency_ms >= 0."""
+    """After invoke(), last_invocation_result() must have latency_ms >= 0."""
     provider = ClaudeSubprocessProvider()
     with patch("subprocess.run", return_value=_mock_subprocess_result()):
         provider.invoke("p")
-    result = provider.last_result()
+    result = provider.last_invocation_result()
     assert result is not None
     assert result.latency_ms >= 0
 

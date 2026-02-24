@@ -2,7 +2,7 @@
 id: "1.2"
 epic: 1
 title: "ClaudeSubprocessProvider Adapter"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: medium

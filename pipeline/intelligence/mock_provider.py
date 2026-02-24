@@ -74,6 +74,6 @@ class MockIntelligenceProvider:
         """Always healthy — no external dependency."""
         return True
 
-    def last_result(self) -> InvocationResult | None:
+    def last_invocation_result(self) -> InvocationResult | None:
         """No result tracking for mock provider."""
         return None
