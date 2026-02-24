@@ -1639,6 +1639,59 @@ def _insert_app(
     conn.close()
 
 
+# ── Helpers for Module K atom health & ops tests ──────────────────────────
+
+
+def _insert_atom_full(
+    db_path: str,
+    atom_id: str,
+    atom_type: str = "achievement",
+    text_canonical: str = "Led migration of payment service to microservices.",
+    review_status: str = "accepted",
+    role_id: Optional[str] = None,
+    retirement_status: Optional[str] = None,
+    retirement_reason: Optional[str] = None,
+    metrics: Optional[str] = None,
+    created_at: str = "2025-01-01T10:00:00Z",
+    updated_at: str = "2025-01-01T10:00:00Z",
+) -> None:
+    """Insert an atom row with full fields into the atoms table."""
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        """INSERT INTO atoms
+               (atom_id, role_id, atom_type, text_canonical, text_variants,
+                metrics, domain_tags, tool_tags, evidence_refs,
+                review_status, retirement_status, retirement_reason,
+                created_at, updated_at)
+           VALUES (?, ?, ?, ?, '{}', ?, '[]', '[]', '[]', ?, ?, ?, ?, ?)""",
+        (
+            atom_id, role_id, atom_type, text_canonical,
+            metrics, review_status, retirement_status, retirement_reason,
+            created_at, updated_at,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_role(
+    db_path: str,
+    role_id: str,
+    company: str = "Acme Corp",
+    title: str = "Senior Engineer",
+) -> None:
+    """Insert a role row into the roles table."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO roles (role_id, company, title)
+           VALUES (?, ?, ?)""",
+        (role_id, company, title),
+    )
+    conn.commit()
+    conn.close()
+
+
 def _insert_run_with_lint(
     db_path: str,
     run_id: str,
@@ -1944,3 +1997,238 @@ class TestModuleJResponseModelsValidate:
         resp = client.get("/applications/search")
         assert resp.status_code == 200
         ApplicationSearchResponse(**resp.json())
+
+
+# ── Integration: GET /atoms/health ────────────────────────────────────────
+
+class TestAtomHealthEndpoint:
+    def test_atom_health_endpoint_structure(self, client, tmp_db):
+        """Seed DB with atoms in various states. Assert 200 with all required keys."""
+        atom1 = str(uuid.uuid4())
+        atom2 = str(uuid.uuid4())
+        atom3 = str(uuid.uuid4())
+        role_id = str(uuid.uuid4())
+
+        _insert_role(tmp_db, role_id)
+        _insert_atom_full(tmp_db, atom1, review_status="accepted", role_id=role_id)
+        _insert_atom_full(tmp_db, atom2, review_status="pending")
+        _insert_atom_full(tmp_db, atom3, review_status="accepted", retirement_status="retired")
+
+        resp = client.get("/atoms/health")
+        assert resp.status_code == 200
+        body = resp.json()
+
+        assert "last_ingestion_date" in body
+        assert "last_updated_date" in body
+        assert "recency_buckets" in body
+        assert "pending_count" in body
+        assert "unquantified_count" in body
+        assert "zero_selection_count" in body
+        assert "retired_count" in body
+        assert "coverage_gaps" in body
+
+    def test_atom_health_endpoint_counts(self, client, tmp_db):
+        """Specific counts returned correctly."""
+        role_id = str(uuid.uuid4())
+        _insert_role(tmp_db, role_id)
+
+        # 10 accepted atoms (1 retired)
+        accepted_ids = [str(uuid.uuid4()) for _ in range(10)]
+        for aid in accepted_ids[:9]:
+            _insert_atom_full(tmp_db, aid, review_status="accepted", role_id=role_id)
+        _insert_atom_full(
+            tmp_db, accepted_ids[9], review_status="accepted",
+            retirement_status="retired", role_id=role_id,
+        )
+        # 3 pending atoms
+        for _ in range(3):
+            _insert_atom_full(tmp_db, str(uuid.uuid4()), review_status="pending")
+
+        resp = client.get("/atoms/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["pending_count"] == 3
+        assert body["retired_count"] == 1
+
+    def test_atom_health_endpoint_empty_db(self, client, tmp_db):
+        """Empty DB returns 200 with all counts at 0 and empty gaps."""
+        resp = client.get("/atoms/health")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["pending_count"] == 0
+        assert body["unquantified_count"] == 0
+        assert body["zero_selection_count"] == 0
+        assert body["retired_count"] == 0
+        assert body["last_ingestion_date"] is None
+        assert body["last_updated_date"] is None
+        assert body["coverage_gaps"] == []
+
+    def test_atom_health_endpoint_coverage_gaps(self, client, tmp_db):
+        """Roles with no accepted non-retired atoms appear in coverage_gaps."""
+        role_covered = str(uuid.uuid4())
+        role_uncovered = str(uuid.uuid4())
+        _insert_role(tmp_db, role_covered, company="Covered Co", title="Engineer")
+        _insert_role(tmp_db, role_uncovered, company="Uncovered Co", title="Analyst")
+
+        # Covered role has accepted atom
+        _insert_atom_full(tmp_db, str(uuid.uuid4()), review_status="accepted", role_id=role_covered)
+        # Uncovered role has only a retired atom
+        _insert_atom_full(
+            tmp_db, str(uuid.uuid4()), review_status="accepted",
+            retirement_status="retired", role_id=role_uncovered,
+        )
+
+        resp = client.get("/atoms/health")
+        assert resp.status_code == 200
+        body = resp.json()
+
+        gap_ids = [g["role_id"] for g in body["coverage_gaps"]]
+        assert role_uncovered in gap_ids
+        assert role_covered not in gap_ids
+
+
+# ── Integration: POST /atoms ──────────────────────────────────────────────
+
+class TestCreateAtomEndpoint:
+    def test_create_atom_endpoint(self, client, tmp_db):
+        """POST /atoms with valid payload returns 201 with atom_id and pending status."""
+        resp = client.post("/atoms", json={
+            "atom_type": "achievement",
+            "text_canonical": "Increased revenue by 40%",
+        })
+        assert resp.status_code == 201
+        body = resp.json()
+        assert "atom_id" in body
+        uuid.UUID(body["atom_id"])
+        assert body["atom_type"] == "achievement"
+        assert body["review_status"] == "pending"
+        assert body["text_canonical"] == "Increased revenue by 40%"
+        assert body["created_at"] is not None
+
+    def test_create_atom_with_role_and_tags(self, client, tmp_db):
+        """POST /atoms with role_id and tags returns 201 with correct atom."""
+        role_id = str(uuid.uuid4())
+        _insert_role(tmp_db, role_id)
+
+        resp = client.post("/atoms", json={
+            "atom_type": "skill_evidence",
+            "text_canonical": "Built ML pipeline",
+            "role_id": role_id,
+            "tags": ["machine learning", "python"],
+        })
+        assert resp.status_code == 201
+        body = resp.json()
+        assert body["atom_type"] == "skill_evidence"
+
+        # Verify tags stored in DB
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT domain_tags, role_id FROM atoms WHERE atom_id = ?",
+            (body["atom_id"],),
+        ).fetchone()
+        conn.close()
+        tags = json.loads(row[0])
+        assert "machine learning" in tags
+        assert "python" in tags
+        assert row[1] == role_id
+
+    def test_create_atom_invalid_type(self, client, tmp_db):
+        """POST /atoms with invalid atom_type returns 422."""
+        resp = client.post("/atoms", json={
+            "atom_type": "bogus",
+            "text_canonical": "some text",
+        })
+        assert resp.status_code == 422
+
+    def test_create_atom_empty_text(self, client, tmp_db):
+        """POST /atoms with empty text_canonical returns 422."""
+        resp = client.post("/atoms", json={
+            "atom_type": "achievement",
+            "text_canonical": "",
+        })
+        assert resp.status_code == 422
+
+    def test_create_atom_role_not_found(self, client, tmp_db):
+        """POST /atoms with nonexistent role_id returns 404."""
+        resp = client.post("/atoms", json={
+            "atom_type": "achievement",
+            "text_canonical": "some valid text",
+            "role_id": "nonexistent-role-id",
+        })
+        assert resp.status_code == 404
+        assert "Role not found" in resp.json()["detail"]
+
+
+# ── Integration: PATCH /atoms/{atom_id}/retire ────────────────────────────
+
+class TestRetireAtomEndpoint:
+    def test_retire_atom_endpoint(self, client, tmp_db):
+        """Retire an accepted atom with reason returns 200 with retirement fields."""
+        atom_id = str(uuid.uuid4())
+        _insert_atom_full(tmp_db, atom_id, review_status="accepted",
+                          text_canonical="Built distributed caching layer")
+
+        resp = client.patch(f"/atoms/{atom_id}/retire", json={"reason": "Outdated technology"})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["atom_id"] == atom_id
+        assert body["retirement_status"] == "retired"
+        assert body["retirement_reason"] == "Outdated technology"
+        assert "text_canonical_preview" in body
+        assert "updated_at" in body
+
+    def test_retire_atom_without_reason(self, client, tmp_db):
+        """Retire with empty body returns 200 with retirement_reason=null."""
+        atom_id = str(uuid.uuid4())
+        _insert_atom_full(tmp_db, atom_id, review_status="accepted")
+
+        resp = client.patch(f"/atoms/{atom_id}/retire", json={})
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["retirement_status"] == "retired"
+        assert body["retirement_reason"] is None
+
+    def test_retire_atom_not_found(self, client, tmp_db):
+        """PATCH /atoms/nonexistent/retire returns 404."""
+        resp = client.patch(f"/atoms/nonexistent/retire", json={})
+        assert resp.status_code == 404
+
+    def test_retire_atom_reflects_in_health(self, client, tmp_db):
+        """After retiring an atom, GET /atoms/health shows incremented retired_count."""
+        atom_id = str(uuid.uuid4())
+        _insert_atom_full(tmp_db, atom_id, review_status="accepted")
+
+        resp = client.get("/atoms/health")
+        initial_count = resp.json()["retired_count"]
+
+        client.patch(f"/atoms/{atom_id}/retire", json={})
+
+        resp = client.get("/atoms/health")
+        assert resp.json()["retired_count"] == initial_count + 1
+
+
+# ── AC12: All Module K Responses Validated via Pydantic ───────────────────
+
+class TestModuleKResponseModelsValidate:
+    def test_module_k_response_models_validate(self, client, tmp_db):
+        """Validate all Module K endpoint responses against their Pydantic models."""
+        from server.models import AtomHealthResponse, CreateAtomResponse, RetireAtomResponse
+
+        # GET /atoms/health
+        resp = client.get("/atoms/health")
+        assert resp.status_code == 200
+        AtomHealthResponse(**resp.json())
+
+        # POST /atoms
+        resp = client.post("/atoms", json={
+            "atom_type": "responsibility",
+            "text_canonical": "Managed end-to-end deployment pipeline",
+        })
+        assert resp.status_code == 201
+        atom_id = resp.json()["atom_id"]
+        CreateAtomResponse(**resp.json())
+
+        # PATCH /atoms/{atom_id}/retire
+        resp = client.patch(f"/atoms/{atom_id}/retire", json={})
+        assert resp.status_code == 200
+        RetireAtomResponse(**resp.json())

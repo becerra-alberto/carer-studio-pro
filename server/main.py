@@ -28,6 +28,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 from pipeline.analyzer import analyze_jd
+from pipeline.atom_ops import add_atom, atom_health_report, retire_atom
 from pipeline.dashboard import dashboard_summary
 from pipeline.embeddings import build_embeddings
 from pipeline.llm import LLMInvocationError, LLMParseError
@@ -40,9 +41,13 @@ from server.models import (
     ApplicationAnalysisResponse,
     ApplicationSearchResponse,
     ApplicationSearchResult,
+    AtomHealthResponse,
     BuildEmbeddingsResponse,
     CaptureRequest,
     CaptureResponse,
+    CoverageGap,
+    CreateAtomRequest,
+    CreateAtomResponse,
     DashboardResponse,
     EmbeddingsStatusResponse,
     RegressionDiffFixture,
@@ -53,6 +58,8 @@ from server.models import (
     RegressionRunRequest,
     RegressionRunResponse,
     RegressionRunSummary,
+    RetireAtomRequest,
+    RetireAtomResponse,
     RunAbortResponse,
     RunDetailResponse,
     RunListResponse,
@@ -895,7 +902,7 @@ async def dashboard() -> DashboardResponse:
     finally:
         conn.close()
 
-    # Normalise status_counts → applications_by_status, ensuring all statuses present
+    # Normalise status_counts -> applications_by_status, ensuring all statuses present
     raw_counts: dict[str, int] = summary.get("status_counts", {})
     applications_by_status = {s: raw_counts.get(s, 0) for s in _ALL_STATUSES}
 
@@ -959,6 +966,151 @@ async def search(
 
     results = [ApplicationSearchResult(**r) for r in rows]
     return ApplicationSearchResponse(results=results, total=len(results))
+
+
+# ---------------------------------------------------------------------------
+# Module K — Atom Health & Operations endpoints
+# ---------------------------------------------------------------------------
+
+
+@app.get("/atoms/health", response_model=AtomHealthResponse)
+async def get_atom_health() -> AtomHealthResponse:
+    """Return atom database health report."""
+    conn = _get_db_connection()
+    try:
+        report = atom_health_report(conn)
+
+        # Compute recency buckets for accepted atoms
+        try:
+            row = conn.execute(
+                """
+                SELECT
+                    SUM(CASE WHEN created_at >= datetime('now', '-6 months') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN created_at < datetime('now', '-6 months')
+                              AND created_at >= datetime('now', '-18 months') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN created_at < datetime('now', '-18 months')
+                              AND created_at >= datetime('now', '-36 months') THEN 1 ELSE 0 END),
+                    SUM(CASE WHEN created_at < datetime('now', '-36 months') THEN 1 ELSE 0 END)
+                FROM atoms
+                WHERE review_status = 'accepted'
+                """
+            ).fetchone()
+            recency_buckets: dict[str, int] = {
+                "<6mo": int(row[0] or 0),
+                "6-18mo": int(row[1] or 0),
+                "18-36mo": int(row[2] or 0),
+                "3+yr": int(row[3] or 0),
+            }
+        except Exception:
+            recency_buckets = {"<6mo": 0, "6-18mo": 0, "18-36mo": 0, "3+yr": 0}
+
+        # Compute coverage gaps: roles with no accepted non-retired atoms
+        try:
+            gap_rows = conn.execute(
+                """
+                SELECT r.role_id, r.company, r.title
+                FROM roles r
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM atoms a
+                    WHERE a.role_id = r.role_id
+                      AND a.review_status = 'accepted'
+                      AND (a.retirement_status IS NULL OR a.retirement_status != 'retired')
+                )
+                """
+            ).fetchall()
+            coverage_gaps = [
+                CoverageGap(role_id=g[0], company=g[1], title=g[2])
+                for g in gap_rows
+            ]
+        except Exception:
+            coverage_gaps = []
+
+        return AtomHealthResponse(
+            last_ingestion_date=report.get("last_created_at"),
+            last_updated_date=report.get("last_updated_at"),
+            recency_buckets=recency_buckets,
+            pending_count=report.get("pending_count", 0),
+            unquantified_count=report.get("unquantified_count", 0),
+            zero_selection_count=report.get("zero_selection_count", 0),
+            retired_count=report.get("retired_count", 0),
+            coverage_gaps=coverage_gaps,
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/atoms", response_model=CreateAtomResponse, status_code=201)
+async def create_atom(payload: CreateAtomRequest) -> CreateAtomResponse:
+    """Create a manual atom with pending review status."""
+    logger = logging.getLogger("server.atoms")
+    tags_str: str | None = None
+    if payload.tags:
+        tags_str = ",".join(payload.tags)
+
+    conn = _get_db_connection()
+    try:
+        try:
+            atom_id = add_atom(
+                conn,
+                atom_type=payload.atom_type,
+                text=payload.text_canonical,
+                role_id=payload.role_id,
+                tags=tags_str,
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            if "Invalid atom_type" in msg:
+                raise HTTPException(status_code=422, detail=msg)
+            if "Role not found" in msg:
+                raise HTTPException(status_code=404, detail=msg)
+            raise HTTPException(status_code=422, detail=msg)
+
+        row = conn.execute(
+            "SELECT atom_id, atom_type, text_canonical, review_status, created_at FROM atoms WHERE atom_id = ?",
+            (atom_id,),
+        ).fetchone()
+
+        logger.info("Created manual atom %s of type %s", atom_id, payload.atom_type)
+        return CreateAtomResponse(
+            atom_id=row[0],
+            atom_type=row[1],
+            text_canonical=row[2],
+            review_status=row[3],
+            created_at=row[4],
+        )
+    finally:
+        conn.close()
+
+
+@app.patch("/atoms/{atom_id}/retire", response_model=RetireAtomResponse)
+async def retire_atom_endpoint(atom_id: str, payload: RetireAtomRequest) -> RetireAtomResponse:
+    """Retire an atom, excluding it from future retrieval."""
+    logger = logging.getLogger("server.atoms")
+    conn = _get_db_connection()
+    try:
+        try:
+            retire_atom(conn, atom_id, reason=payload.reason)
+        except ValueError as exc:
+            msg = str(exc)
+            if "Atom not found" in msg:
+                raise HTTPException(status_code=404, detail=msg)
+            raise HTTPException(status_code=422, detail=msg)
+
+        row = conn.execute(
+            "SELECT atom_id, retirement_status, retirement_reason, text_canonical, updated_at FROM atoms WHERE atom_id = ?",
+            (atom_id,),
+        ).fetchone()
+
+        logger.info("Retired atom %s", atom_id)
+        return RetireAtomResponse(
+            atom_id=row[0],
+            retirement_status=row[1],
+            retirement_reason=row[2],
+            text_canonical_preview=row[3][:80],
+            updated_at=row[4],
+        )
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
