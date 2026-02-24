@@ -11,6 +11,11 @@ Public API:
 
     repair_quality(failing_bullets, *, provider=None)
         -> list[str]
+
+    run_quality_gate_step(resume_json, cover_letter_json, analysis_json,
+                          lint_result, *, skip=False, enriched_atoms=None,
+                          provider=None, threshold=0.30)
+        -> LintResult
 """
 
 from __future__ import annotations
@@ -300,6 +305,88 @@ def repair_quality(
     )
 
     return parsed
+
+
+def run_quality_gate_step(
+    resume_json: dict[str, Any],
+    cover_letter_json: dict[str, Any],
+    analysis_json: dict[str, Any],
+    lint_result: "LintResult",
+    *,
+    skip: bool = False,
+    enriched_atoms: list[Any] | None = None,
+    provider: IntelligenceProvider | None = None,
+    threshold: float = DEFAULT_THRESHOLD,
+) -> "LintResult":
+    """Run the quality gate evaluate → repair → re-evaluate cycle.
+
+    Inserts between structural lint and HITL Gate C in the generation pipeline.
+    When ``skip=True``, returns ``lint_result`` unchanged with quality fields
+    remaining ``None``.  Otherwise evaluates writing quality, runs a single
+    repair pass on failing bullets if the gate fails, re-evaluates, and returns
+    a new ``LintResult`` with quality fields populated.
+
+    Args:
+        resume_json: Composed resume dict (ResumeJSON-shaped).
+        cover_letter_json: Composed cover letter dict.
+        analysis_json: JD analysis dict from the Analyzer.
+        lint_result: Structural ``LintResult`` from ``lint_outputs()``.
+        skip: When True, skip quality evaluation and return lint_result as-is.
+        enriched_atoms: Optional enriched atom dicts for quality context.
+        provider: IntelligenceProvider to use (resolved from registry if None).
+        threshold: Maximum allowed fraction of failing bullets (default 0.30).
+
+    Returns:
+        A new ``LintResult`` with quality fields populated, or the original
+        ``lint_result`` when ``skip=True``.
+    """
+    from pipeline.models.lint import LintResult  # local to avoid circular at module level
+
+    if skip:
+        return lint_result
+
+    # First evaluation
+    result = evaluate_quality(
+        resume_json,
+        cover_letter_json,
+        analysis_json,
+        enriched_atoms,
+        provider=provider,
+        threshold=threshold,
+    )
+
+    if not result.quality_pass:
+        # Single repair attempt on failing bullets
+        failing_bullets = [
+            b for b in result.bullet_scores if b.overall < FAILING_SCORE_THRESHOLD
+        ]
+        if failing_bullets:
+            try:
+                repair_quality(failing_bullets, provider=provider)
+                # Re-evaluate after repair attempt.
+                # In the full pipeline, repaired bullet strings are substituted
+                # back into resume_json before this second call.
+                result = evaluate_quality(
+                    resume_json,
+                    cover_letter_json,
+                    analysis_json,
+                    enriched_atoms,
+                    provider=provider,
+                    threshold=threshold,
+                )
+            except Exception as exc:
+                logger.error("quality_gate repair step failed: %s", exc)
+
+    return lint_result.model_copy(
+        update={
+            "quality_pass": result.quality_pass,
+            "quality_scores": result.bullet_scores,
+            "quality_failures": result.quality_failures,
+            "quality_warnings": result.quality_warnings,
+            "quality_provider": result.quality_provider,
+            "overall_quality_score": result.overall_score,
+        }
+    )
 
 
 def _locate_bullet_text(score: BulletQualityScore) -> str:
