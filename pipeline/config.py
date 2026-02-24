@@ -79,6 +79,38 @@ class Settings:
     # Phase 4 — Speed & Intelligence
     cache_enabled: bool = field(default_factory=lambda: _env_bool("CARER_CACHE_ENABLED", True))
 
+    # Phase 4.5 — Intelligence Provider Framework
+    scoring_provider: str = field(
+        default_factory=lambda: _env("CARER_SCORING_PROVIDER", "claude_subprocess")
+    )
+    scoring_model: str = field(
+        default_factory=lambda: _env("CARER_SCORING_MODEL", "haiku")
+    )
+    enrichment_provider: str = field(
+        default_factory=lambda: _env("CARER_ENRICHMENT_PROVIDER", "claude_subprocess")
+    )
+    enrichment_model: str = field(
+        default_factory=lambda: _env("CARER_ENRICHMENT_MODEL", "haiku")
+    )
+    adversarial_review_provider: str = field(
+        default_factory=lambda: _env("CARER_ADVERSARIAL_REVIEW_PROVIDER", "claude_subprocess")
+    )
+    adversarial_review_model: str = field(
+        default_factory=lambda: _env("CARER_ADVERSARIAL_REVIEW_MODEL", "haiku")
+    )
+    composition_provider: str = field(
+        default_factory=lambda: _env("CARER_COMPOSITION_PROVIDER", "claude_subprocess")
+    )
+    composition_model: str = field(
+        default_factory=lambda: _env("CARER_COMPOSITION_MODEL", "haiku")
+    )
+    quality_gate_provider: str = field(
+        default_factory=lambda: _env("CARER_QUALITY_GATE_PROVIDER", "claude_subprocess")
+    )
+    quality_gate_model: str = field(
+        default_factory=lambda: _env("CARER_QUALITY_GATE_MODEL", "haiku")
+    )
+
     @property
     def db_path_resolved(self) -> Path:
         """Return db_path as an absolute Path with ~ expanded."""
