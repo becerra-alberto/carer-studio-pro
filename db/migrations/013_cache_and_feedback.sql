@@ -12,19 +12,8 @@ CREATE TABLE IF NOT EXISTS cache (
     created_at  TEXT NOT NULL
 );
 
--- 2. Application feedback table (PRD FR-18)
-CREATE TABLE IF NOT EXISTS application_feedback (
-    feedback_id     TEXT PRIMARY KEY,
-    application_id  TEXT NOT NULL,
-    feedback_text   TEXT NOT NULL,
-    feedback_source TEXT NOT NULL
-        CHECK (feedback_source IN ('recruiter', 'interviewer', 'rejection_email', 'self_assessment', 'other')),
-    recorded_at     TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_feedback_app_id ON application_feedback(application_id);
-
--- 3. Background tasks expansion: add 'analyze_jd' to task_type CHECK (PRD FR-2)
+-- 2. Background tasks expansion: add 'analyze_jd' to task_type CHECK (PRD FR-2)
+-- Note: application_feedback table created in 014_application_feedback.sql (story 17.1)
 -- SQLite cannot ALTER CHECK constraints, so use CREATE-INSERT-DROP-RENAME pattern.
 PRAGMA foreign_keys = OFF;
 
