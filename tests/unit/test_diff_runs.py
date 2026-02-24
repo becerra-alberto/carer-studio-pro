@@ -439,3 +439,180 @@ def test_identical_runs_diff(tmp_path):
         assert mc["direction"] == "unchanged"
 
     assert result["summary"]["overall_direction"] == "unchanged"
+
+
+# ---------------------------------------------------------------------------
+# Story 17.4 Edge Case Tests
+# ---------------------------------------------------------------------------
+
+
+def test_diff_runs_different_app_error_message_contains_app_ids(tmp_path):
+    """ValueError message should identify both application IDs."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id_1 = _insert_application(conn)
+    app_id_2 = _insert_application(conn)
+    run_a = "run-ca-a"
+    run_b = "run-ca-b"
+    _insert_run(conn, run_a, app_id_1)
+    _insert_run(conn, run_b, app_id_2)
+    _insert_output(conn, run_a)
+    _insert_output(conn, run_b)
+
+    with pytest.raises(ValueError) as exc_info:
+        diff_runs(conn, run_a, run_b)
+
+    error_msg = str(exc_info.value)
+    assert app_id_1 in error_msg
+    assert app_id_2 in error_msg
+
+
+def test_run_with_no_lint_report(tmp_path):
+    """A run with NULL lint_report_json produces a diff without lint score sections (no error)."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-nl-a"
+    run_b = "run-nl-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    _insert_selection(conn, run_a, "a1", 1, 0.9)
+    _insert_selection(conn, run_b, "a1", 1, 0.9)
+    _insert_selection(conn, run_b, "a2", 2, 0.8)
+    # NULL lint reports
+    _insert_output(conn, run_a, None)
+    _insert_output(conn, run_b, None)
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    assert diff["atoms_added"] == ["a2"]
+    assert diff["metric_changes"] == {}
+    assert diff["must_haves_gained"] == []
+    assert diff["must_haves_lost"] == []
+
+
+def test_diff_runs_with_empty_baseline_selections(tmp_path):
+    """Baseline has no selections; current has selections -- all as added."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-es-a"
+    run_b = "run-es-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    # Baseline: no selections
+    # Current: 3 atoms
+    _insert_selection(conn, run_b, "b1", 1, 0.9)
+    _insert_selection(conn, run_b, "b2", 2, 0.8)
+    _insert_selection(conn, run_b, "b3", 3, 0.7)
+    _insert_output(conn, run_a)
+    _insert_output(conn, run_b)
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    assert diff["atoms_added"] == ["b1", "b2", "b3"]
+    assert diff["atoms_removed"] == []
+
+
+def test_diff_runs_with_empty_current_selections(tmp_path):
+    """Current has no selections; baseline has selections -- all as removed."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-ec-a"
+    run_b = "run-ec-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    _insert_selection(conn, run_a, "c1", 1, 0.9)
+    _insert_selection(conn, run_a, "c2", 2, 0.8)
+    _insert_output(conn, run_a)
+    _insert_output(conn, run_b)
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    assert diff["atoms_removed"] == ["c1", "c2"]
+    assert diff["atoms_added"] == []
+
+
+def test_must_have_coverage_lost(tmp_path):
+    """Verify must_haves_lost when current covers fewer must-haves than baseline."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-ml-a"
+    run_b = "run-ml-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    _insert_selection(conn, run_a, "a1", 1, 0.9)
+    _insert_selection(conn, run_b, "a1", 1, 0.9)
+    _insert_output(conn, run_a, {
+        "scores": {}, "must_have_coverage": ["Python", "AWS", "Kubernetes"],
+    })
+    _insert_output(conn, run_b, {
+        "scores": {}, "must_have_coverage": ["Python"],
+    })
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    assert "AWS" in diff["must_haves_lost"]
+    assert "Kubernetes" in diff["must_haves_lost"]
+    assert diff["must_haves_gained"] == []
+
+
+def test_empty_database_diff_raises_not_found(tmp_path):
+    """diff_runs on empty DB with any run IDs raises ValueError (run not found)."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    with pytest.raises(ValueError, match="not found|Run not found"):
+        diff_runs(conn, "ghost-run-1", "ghost-run-2")
+
+
+def test_format_run_diff_no_changes(tmp_path):
+    """format_run_diff on a diff with no changes still produces valid output."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-fnc-a"
+    run_b = "run-fnc-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    _insert_selection(conn, run_a, "a1", 1, 0.9)
+    _insert_selection(conn, run_b, "a1", 1, 0.9)
+    _insert_output(conn, run_a)
+    _insert_output(conn, run_b)
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    output = format_run_diff(diff)
+    assert f"=== Run Diff: {run_a} -> {run_b} ===" in output
+    assert "Summary:" in output
+
+
+def test_lint_score_unchanged_direction(tmp_path):
+    """Equal scores should produce direction = 'unchanged'."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    app_id = _insert_application(conn)
+    run_a = "run-unch-a"
+    run_b = "run-unch-b"
+    _insert_run(conn, run_a, app_id)
+    _insert_run(conn, run_b, app_id)
+    _insert_selection(conn, run_a, "a1", 1, 0.9)
+    _insert_selection(conn, run_b, "a1", 1, 0.9)
+    same_lint = _default_lint({"keyword_coverage": 0.8, "quantification_rate": 0.7})
+    _insert_output(conn, run_a, same_lint)
+    _insert_output(conn, run_b, same_lint)
+
+    diff = diff_runs(conn, run_a, run_b)
+
+    for mc in diff["metric_changes"].values():
+        assert mc["direction"] == "unchanged"
+        assert abs(mc["delta"]) < 1e-9

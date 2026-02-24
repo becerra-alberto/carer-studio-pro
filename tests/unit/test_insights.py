@@ -525,3 +525,118 @@ def test_insights_cli_insufficient_data_note(tmp_path):
 
     assert "Insufficient outcome data for traction analysis" in report
     assert "Low traction detected" not in report
+
+
+# ---------------------------------------------------------------------------
+# Story 17.4 Edge Case Tests
+# ---------------------------------------------------------------------------
+
+
+def test_no_feedback_in_traction_analysis(tmp_path):
+    """Applications with status transitions but no feedback: traction analysis works correctly."""
+    conn = _setup_traction_db(tmp_path)
+    _seed_traction_group(conn, "engineering", "mid", ["rejected", "rejected", "rejected"])
+    # No application_feedback records inserted
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    # Should detect pattern based on status alone
+    assert len(patterns) == 1
+    assert patterns[0]["role_archetype"] == "engineering"
+    assert patterns[0]["seniority_level"] == "mid"
+
+
+def test_application_without_analysis_excluded(tmp_path):
+    """Applications with no analysis record are excluded from traction analysis."""
+    conn = _setup_traction_db(tmp_path)
+    # Insert apps without analysis records
+    for _ in range(5):
+        _insert_traction_application(conn, status="rejected")
+    conn.commit()
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    # No analysis -> no archetype/seniority -> not included
+    assert len(patterns) == 0
+
+
+def test_feedback_plus_traction_independence(tmp_path):
+    """Verify low_traction_patterns uses status data only; feedback does not affect detection."""
+    conn = _setup_traction_db(tmp_path)
+    app_ids = _seed_traction_group(conn, "product", "senior", ["rejected", "rejected", "rejected"])
+
+    # Insert feedback records for these applications
+    for app_id in app_ids:
+        conn.execute(
+            """INSERT INTO application_feedback
+               (feedback_id, application_id, feedback_text, feedback_source, recorded_at)
+               VALUES (?, ?, ?, ?, ?)""",
+            (str(uuid.uuid4()), app_id, "Need more cloud experience", "recruiter", "2026-02-23T10:00:00+00:00"),
+        )
+    conn.commit()
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    # Traction is still detected (status-based)
+    assert len(patterns) == 1
+    p = patterns[0]
+    assert p["role_archetype"] == "product"
+    assert p["seniority_level"] == "senior"
+    assert "cloud experience" not in p["warning"]
+    assert "recruiter" not in p["warning"]
+
+
+def test_empty_database_all_features_no_crash(tmp_path):
+    """Run low_traction_patterns against completely empty DB; verify no crashes."""
+    conn = _setup_traction_db(tmp_path)
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    assert patterns == []
+
+
+def test_exactly_three_threshold(tmp_path):
+    """Verify exactly 3 applications triggers analysis (boundary condition)."""
+    conn = _setup_traction_db(tmp_path)
+    _seed_traction_group(conn, "data", "mid", ["rejected", "rejected", "rejected"])
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    assert len(patterns) == 1
+    assert patterns[0]["total_applications"] == 3
+
+
+def test_offer_counts_as_progressed(tmp_path):
+    """Applications with 'offer' status count as progressed (not low traction)."""
+    conn = _setup_traction_db(tmp_path)
+    _seed_traction_group(conn, "product", "mid", ["rejected", "rejected", "rejected"])
+    app_id = _insert_traction_application(conn, status="offer")
+    _insert_traction_analysis(conn, app_id, role_archetype="product", seniority_level="mid")
+    conn.commit()
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    # 1 offer = progressed > 0 -> not low traction
+    flagged = any(p["role_archetype"] == "product" and p["seniority_level"] == "mid" for p in patterns)
+    assert not flagged
+
+
+def test_mixed_statuses_not_flagged_when_one_progresses(tmp_path):
+    """Add one interviewing to a previously low-traction group; verify no longer flagged."""
+    conn = _setup_traction_db(tmp_path)
+    _seed_traction_group(conn, "leadership", "director", ["applied", "rejected"])
+    app_id = _insert_traction_application(conn, status="interviewing")
+    _insert_traction_analysis(conn, app_id, role_archetype="leadership", seniority_level="director")
+    conn.commit()
+
+    patterns = low_traction_patterns(conn)
+    conn.close()
+
+    flagged = any(p["role_archetype"] == "leadership" and p["seniority_level"] == "director" for p in patterns)
+    assert not flagged
