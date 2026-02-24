@@ -42,6 +42,7 @@ diff-regression-reports = "pipeline.cli:diff_regression_reports_cli"
 pin-prompts = "pipeline.cli:pin_prompts_cli"
 build-embeddings = "pipeline.cli:build_embeddings_cli"
 status = "pipeline.cli:status_cli"
+update-status = "pipeline.cli:update_status_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]

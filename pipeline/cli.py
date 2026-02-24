@@ -1118,6 +1118,176 @@ def status_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+_VALID_FEEDBACK_SOURCES = (
+    "recruiter",
+    "interviewer",
+    "rejection_email",
+    "self_assessment",
+    "other",
+)
+
+
+def _record_status_update(
+    conn,
+    application_id: str,
+    new_status: str,
+    old_status: str,
+    *,
+    note: str | None = None,
+    feedback: str | None = None,
+    feedback_source: str = "other",
+    now: str | None = None,
+) -> None:
+    """Record a status transition (and optional feedback) in a single transaction.
+
+    Inserts a row into ``application_status_history`` and, when ``feedback`` is
+    provided, into ``application_feedback`` as well.  All writes are atomic: if
+    any insert fails the entire transaction is rolled back.
+
+    Raises:
+        sqlite3.Error: on any database error (caller receives clean state).
+    """
+    import uuid
+    from datetime import datetime, timezone
+
+    if now is None:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    try:
+        conn.execute(
+            "UPDATE applications SET status = ? WHERE application_id = ?",
+            (new_status, application_id),
+        )
+        conn.execute(
+            "INSERT INTO application_status_history "
+            "(application_id, old_status, new_status, changed_at, changed_by, note) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (application_id, old_status, new_status, now, "user", note),
+        )
+        if feedback is not None:
+            feedback_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO application_feedback "
+                "(feedback_id, application_id, feedback_text, feedback_source, recorded_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (feedback_id, application_id, feedback, feedback_source, now),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def update_status_cli(argv: list[str] | None = None) -> None:
+    """Record a status transition for an application, with optional feedback.
+
+    Updates the application status, writes a history record, and (when
+    ``--feedback`` is provided) inserts a row into ``application_feedback``.
+    All three writes are atomic: a failure in any one rolls back the others.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="update-status",
+        description="Record a status transition for an application. "
+        "Optionally capture recruiter or interviewer feedback alongside "
+        "the status change.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--application-id",
+        required=True,
+        dest="application_id",
+        help="UUID of the application to update.",
+    )
+    parser.add_argument(
+        "--status",
+        default=None,
+        choices=["captured", "drafted", "applied", "interviewing", "rejected", "offer"],
+        help="New status value for the application.",
+    )
+    parser.add_argument(
+        "--note",
+        default=None,
+        help="Optional free-text note recorded alongside the status transition.",
+    )
+    parser.add_argument(
+        "--feedback",
+        default=None,
+        help="Recruiter or interviewer feedback text to record.",
+    )
+    parser.add_argument(
+        "--feedback-source",
+        default=None,
+        dest="feedback_source",
+        choices=list(_VALID_FEEDBACK_SOURCES),
+        help=(
+            "Source of the feedback. One of: "
+            + ", ".join(_VALID_FEEDBACK_SOURCES)
+            + ". Defaults to 'other' when --feedback is provided."
+        ),
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    # --feedback requires --status
+    if args.feedback and not args.status:
+        parser.error("--feedback requires --status")
+
+    # --feedback-source without --feedback is a no-op warning, not an error
+    if not args.status:
+        parser.error("--status is required")
+
+    feedback_source = args.feedback_source if args.feedback_source else "other"
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        row = conn.execute(
+            "SELECT status FROM applications WHERE application_id = ?",
+            (args.application_id,),
+        ).fetchone()
+
+        if row is None:
+            print(f"Error: Application not found: {args.application_id}", file=sys.stderr)
+            sys.exit(1)
+
+        old_status = row[0]
+
+        _record_status_update(
+            conn,
+            args.application_id,
+            args.status,
+            old_status,
+            note=args.note,
+            feedback=args.feedback,
+            feedback_source=feedback_source,
+        )
+
+        print(f"Status updated: {args.application_id} → {args.status}")
+        if args.feedback:
+            print(f"Feedback recorded ({feedback_source})")
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
