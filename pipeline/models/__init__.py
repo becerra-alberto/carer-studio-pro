@@ -1,6 +1,7 @@
 """Pipeline data models — re-exports for convenient imports."""
 
 from .analysis import AnalysisStatus, ApplicationAnalysis, RoleArchetype, Rubric, SeniorityLevel
+from .enrichment import AtomScore, EnrichedAtom
 from .atom import AtomCandidate, AtomizerOutput, EvidenceRef
 from .atom_type import AtomType
 from .composition import (
@@ -57,4 +58,7 @@ __all__ = [
     "LintScores",
     "FixSuggestion",
     "LintResult",
+    # Phase 4.5 — enrichment
+    "EnrichedAtom",
+    "AtomScore",
 ]
