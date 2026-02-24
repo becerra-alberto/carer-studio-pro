@@ -46,9 +46,11 @@ from pipeline.composer import (
 from pipeline.config import Settings
 from pipeline.deliverer import deliver
 from pipeline.hitl import display_generation_review
-from pipeline.linter import lint_outputs
+from pipeline.linter import lint_outputs, merge_quality_result
 from pipeline.llm import load_prompt
 from pipeline.models.analysis import ApplicationAnalysis
+from pipeline.models.quality import BulletQualityScore
+from pipeline.quality_gate import FAILING_SCORE_THRESHOLD, evaluate_quality, repair_quality
 from pipeline.renderer import render_cover_letter_pdf, render_resume_pdf
 from pipeline.hybrid_retriever import constrained_rerank, expand_candidates
 from pipeline.atom_ops import add_atom
@@ -365,6 +367,53 @@ def _post_run_atom_capture(
 
 
 # ---------------------------------------------------------------------------
+# Quality gate helpers
+# ---------------------------------------------------------------------------
+
+
+def _substitute_repaired_bullets(
+    resume_dict: dict[str, Any],
+    failing_bullets: list[BulletQualityScore],
+    repaired_texts: list[str],
+) -> None:
+    """Substitute repaired bullet texts into resume_dict in-place.
+
+    Parses location strings of the form ``experience[{i}].bullets[{j}]``
+    and updates the corresponding bullet's ``text`` field.
+
+    Args:
+        resume_dict: Mutable resume JSON dict (modified in-place).
+        failing_bullets: Failing BulletQualityScore objects with location fields.
+        repaired_texts: Repaired bullet strings, positionally matched to failing_bullets.
+    """
+    import re as _re
+    _loc_re = _re.compile(r"experience\[(\d+)\]\.bullets\[(\d+)\]")
+
+    for score, text in zip(failing_bullets, repaired_texts):
+        m = _loc_re.fullmatch(score.location.strip())
+        if m is None:
+            logger.warning(
+                "Could not parse quality bullet location %r; skipping substitution",
+                score.location,
+            )
+            continue
+        exp_idx = int(m.group(1))
+        bullet_idx = int(m.group(2))
+        try:
+            experiences = resume_dict["experiences"]
+            bullet = experiences[exp_idx]["bullets"][bullet_idx]
+            if isinstance(bullet, dict):
+                bullet["text"] = text
+            else:
+                experiences[exp_idx]["bullets"][bullet_idx] = text
+        except (KeyError, IndexError, TypeError):
+            logger.warning(
+                "Could not substitute repaired bullet at %r; skipping",
+                score.location,
+            )
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -375,6 +424,7 @@ def run_generation_pipeline(
     *,
     skip_hitl: bool = False,
     skip_checklist: bool = False,
+    skip_quality_gate: bool = False,
     claude_cli: str | None = None,
     settings: Settings | None = None,
     input_fn: TextIO | None = None,
@@ -697,6 +747,46 @@ def run_generation_pipeline(
         t0 = time.monotonic()
         lint_result = lint_outputs(resume_dict, cl_dict, analysis_model, settings)
         timing["lint_ms"] = int((time.monotonic() - t0) * 1000)
+
+        # ---------------------------------------------------------------------
+        # Stage 7b: Quality gate (runs after structural lint, before Gate C)
+        # ---------------------------------------------------------------------
+        if not skip_quality_gate:
+            current_stage = "quality_gate"
+            t0 = time.monotonic()
+            quality_result = evaluate_quality(
+                resume_dict,
+                cl_dict,
+                analysis_dict,
+                enriched_atoms=None,
+            )
+
+            if not quality_result.quality_pass:
+                # Single repair attempt on failing bullets
+                failing_bullets = [
+                    b for b in quality_result.bullet_scores
+                    if b.overall < FAILING_SCORE_THRESHOLD
+                ]
+                if failing_bullets:
+                    try:
+                        repaired_texts = repair_quality(failing_bullets)
+                        _substitute_repaired_bullets(resume_dict, failing_bullets, repaired_texts)
+                    except Exception:
+                        logger.warning(
+                            "Quality repair failed; proceeding with original output",
+                            exc_info=True,
+                        )
+                    else:
+                        # Re-evaluate with repaired output
+                        quality_result = evaluate_quality(
+                            resume_dict,
+                            cl_dict,
+                            analysis_dict,
+                            enriched_atoms=None,
+                        )
+
+            lint_result = merge_quality_result(lint_result, quality_result)
+            timing["quality_gate_ms"] = int((time.monotonic() - t0) * 1000)
 
         # ---------------------------------------------------------------------
         # Stage 8: HITL Gate C (generation review)

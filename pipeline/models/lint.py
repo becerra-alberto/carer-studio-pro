@@ -6,7 +6,12 @@ and cover letter. Enforces the pass/fail consistency invariant.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+if TYPE_CHECKING:
+    from pipeline.models.quality import BulletQualityScore
 
 
 class LintScores(BaseModel):
@@ -44,6 +49,10 @@ class LintResult(BaseModel):
     The ``pass_`` field is serialized as ``"pass"`` in JSON to match the
     database column name.  A result may only be marked passing when there
     are no failures.
+
+    Quality gate fields (quality_pass through overall_quality_score) are
+    populated after evaluate_quality() runs. They remain None when the quality
+    gate is skipped (--skip-quality-gate).
     """
 
     pass_: bool = Field(..., alias="pass", description="True only when failures is empty")
@@ -51,6 +60,32 @@ class LintResult(BaseModel):
     failures: list[str] = Field(default_factory=list, description="Hard failures that block delivery")
     warnings: list[str] = Field(default_factory=list, description="Soft warnings for human review")
     fix_suggestions: list[FixSuggestion] = Field(default_factory=list, description="Actionable fix items")
+
+    # Quality gate fields — None when quality gate was skipped
+    quality_pass: bool | None = Field(
+        default=None,
+        description="True when quality gate passed; None when skipped",
+    )
+    quality_scores: list[dict] | None = Field(
+        default=None,
+        description="Per-bullet quality scores from the quality gate; None when skipped",
+    )
+    quality_failures: list[str] | None = Field(
+        default=None,
+        description="Quality gate hard failures; None when skipped",
+    )
+    quality_warnings: list[str] | None = Field(
+        default=None,
+        description="Quality gate soft warnings; None when skipped",
+    )
+    quality_provider: str | None = Field(
+        default=None,
+        description="Intelligence provider used for quality evaluation; None when skipped",
+    )
+    overall_quality_score: float | None = Field(
+        default=None,
+        description="Aggregate quality score across all bullets; None when skipped",
+    )
 
     model_config = {"populate_by_name": True}
 
@@ -62,3 +97,13 @@ class LintResult(BaseModel):
                 f"found {len(self.failures)} failure(s)"
             )
         return self
+
+    def merged_pass(self) -> bool:
+        """Return True only when both structural and quality checks pass.
+
+        - If quality_pass is None (gate was skipped), only structural pass_ is checked.
+        - If quality_pass is False, returns False regardless of structural pass_.
+        """
+        if self.quality_pass is None:
+            return self.pass_
+        return self.pass_ and self.quality_pass

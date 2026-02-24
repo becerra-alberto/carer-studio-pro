@@ -13,6 +13,7 @@ from typing import Any
 from pipeline.config import Settings
 from pipeline.models.analysis import ApplicationAnalysis
 from pipeline.models.lint import FixSuggestion, LintResult, LintScores
+from pipeline.models.quality import QualityGateResult
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -84,6 +85,40 @@ def lint_outputs(
         failures=failures,
         warnings=warnings,
         fix_suggestions=fix_suggestions,
+    )
+
+
+def merge_quality_result(
+    lint_result: LintResult,
+    quality_result: QualityGateResult,
+) -> LintResult:
+    """Return a new LintResult with quality gate fields populated from quality_result.
+
+    The structural pass_ and scores fields are unchanged. Quality fields
+    (quality_pass, quality_scores, quality_failures, quality_warnings,
+    quality_provider, overall_quality_score) are set from quality_result.
+
+    Args:
+        lint_result: Structural lint result to augment.
+        quality_result: Quality gate evaluation result to merge in.
+
+    Returns:
+        New LintResult with quality fields populated.
+    """
+    return LintResult(
+        **{
+            "pass": lint_result.pass_,
+            "scores": lint_result.scores,
+            "failures": list(lint_result.failures),
+            "warnings": list(lint_result.warnings),
+            "fix_suggestions": list(lint_result.fix_suggestions),
+            "quality_pass": quality_result.quality_pass,
+            "quality_scores": [b.model_dump() for b in quality_result.bullet_scores],
+            "quality_failures": list(quality_result.quality_failures),
+            "quality_warnings": list(quality_result.quality_warnings),
+            "quality_provider": quality_result.quality_provider,
+            "overall_quality_score": quality_result.overall_score,
+        }
     )
 
 
