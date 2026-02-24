@@ -26,7 +26,7 @@ All tests use `MockProvider` (a class satisfying the `IntelligenceProvider` prot
 - `invoke(prompt, *, output_schema=None)` returns the next response from the list (FIFO) or looks up by a key derived from prompt content.
 - `provider_name` returns `"mock"`.
 - `health_check()` returns `True`.
-- This pattern should be defined in `tests/unit/conftest.py` (or a shared test fixtures module) if not already present from Story 1.x tests.
+- **MockProvider is defined by Story 1.5 in `tests/unit/conftest.py`. This story reuses it; do not create a duplicate.**
 
 **Key guardrails to test:**
 1. Scoring never writes to the `atoms` table — it only reads `text_canonical` and writes to `atom_scores`.

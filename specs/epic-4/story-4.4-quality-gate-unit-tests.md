@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium
-depends_on: ["4.2"]
+depends_on: ["4.2", "4.3"]
 ---
 
 # Story 4.4 — Quality Gate Unit Tests

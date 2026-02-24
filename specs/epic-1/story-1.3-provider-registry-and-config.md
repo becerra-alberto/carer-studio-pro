@@ -74,9 +74,19 @@ The registry is the routing layer between pipeline stages and intelligence provi
 - **Then** it returns a `dict[str, str]` mapping each stage name to `"{provider_type}/{model}"` string
 
 ### AC9: Settings Integration
-- **Given** the `pipeline/config.py` `Settings` dataclass
+- **Given** the `pipeline/config.py` `Settings` dataclass (frozen=True, fields use `field(default_factory=lambda: _env(...))` pattern)
 - **When** intelligence-related env vars are set
-- **Then** `Settings` exposes them as typed attributes (e.g., `settings.scoring_provider`, `settings.scoring_model`)
+- **Then** `Settings` exposes the following 10 new fields, all using `_env()` with the specified defaults:
+  - `scoring_provider: str` (env: `CARER_SCORING_PROVIDER`, default: `"claude_subprocess"`)
+  - `scoring_model: str` (env: `CARER_SCORING_MODEL`, default: `"haiku"`)
+  - `enrichment_provider: str` (env: `CARER_ENRICHMENT_PROVIDER`, default: `"claude_subprocess"`)
+  - `enrichment_model: str` (env: `CARER_ENRICHMENT_MODEL`, default: `"haiku"`)
+  - `adversarial_review_provider: str` (env: `CARER_ADVERSARIAL_REVIEW_PROVIDER`, default: `"claude_subprocess"`)
+  - `adversarial_review_model: str` (env: `CARER_ADVERSARIAL_REVIEW_MODEL`, default: `"haiku"`)
+  - `composition_provider: str` (env: `CARER_COMPOSITION_PROVIDER`, default: `"claude_subprocess"`)
+  - `composition_model: str` (env: `CARER_COMPOSITION_MODEL`, default: `"haiku"`)
+  - `quality_gate_provider: str` (env: `CARER_QUALITY_GATE_PROVIDER`, default: `"claude_subprocess"`)
+  - `quality_gate_model: str` (env: `CARER_QUALITY_GATE_MODEL`, default: `"haiku"`)
 
 ### AC10: Singleton Access
 - **Given** the module-level `get_registry()` function

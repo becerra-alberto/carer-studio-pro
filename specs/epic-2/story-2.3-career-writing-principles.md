@@ -88,9 +88,10 @@ This story produces a reference document, not a standalone prompt. It is include
 - **Then** it contains at least 3 examples each for platform engineering, product engineering, data engineering, and engineering leadership (12 minimum total)
 
 ### AC6: Interpolation Variable Works
-- **Given** `load_prompt()` is called on a prompt file containing `{{career_writing_principles}}`
-- **When** the template is rendered
-- **Then** `{{career_writing_principles}}` is replaced with the full contents of `prompts/career_writing_principles_v1.md` (excluding YAML frontmatter)
+- **Given** a caller loads the principles file via `load_prompt('career_writing_principles_v1.md')` which returns `(template, path, hash)` with frontmatter stripped
+- **When** the caller passes `{"career_writing_principles": template}` as a variable to `interpolate()` on another prompt containing `{{career_writing_principles}}`
+- **Then** `{{career_writing_principles}}` is replaced with the full body content of `prompts/career_writing_principles_v1.md` (frontmatter already stripped by `load_prompt`)
+- **Note:** `load_prompt()` does NOT auto-resolve reference documents. The caller (enricher, composer, quality gate) is responsible for loading the principles file and including its content in the `variables` dict passed to `interpolate()`. This is the established pattern: callers build the variables dict, `interpolate()` does simple `{{key}}` replacement.
 
 ### AC7: Scoring Rubric Definitions
 - **Given** the reference document body

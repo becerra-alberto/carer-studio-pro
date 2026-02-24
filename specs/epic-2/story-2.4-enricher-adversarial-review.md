@@ -136,6 +136,15 @@ Enrichment is the core value-add of Phase 4.5. Raw atoms extracted by the atomiz
 - Enrich a batch against a fresh DB with migrations 001-015 applied -> verify enriched_atoms rows exist with correct foreign keys and review verdicts
 - Verify enrichment_version is deterministic (same prompt hash -> same version string)
 
+## Implementation Note (added by premortem)
+This story is large (3 files, 11 ACs, 2 substantial prompts). To reduce context window pressure, implement in this order:
+1. Create `pipeline/enricher.py` with all 3 functions using stub prompts (minimal prompt content that defines the JSON output schema).
+2. Verify unit tests pass with the stub prompts and MockProvider.
+3. Flesh out `prompts/enricher_v1.md` with full career_writing_principles interpolation, transformation rules, and examples.
+4. Flesh out `prompts/enrichment_reviewer_v1.md` with full violation type definitions.
+
+**Important:** The `{{career_writing_principles}}` variable is NOT auto-resolved by `load_prompt()`. The enricher module must manually load the principles file via `load_prompt('career_writing_principles_v1.md')` and include its content in the variables dict passed to `interpolate()`.
+
 ## Files to Create/Modify
 - `pipeline/enricher.py` — enrich_atom(), review_enrichment(), enrich_atoms_batch() (create)
 - `prompts/enricher_v1.md` — enrichment prompt with career_writing_principles interpolation (create)

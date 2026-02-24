@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: small
-depends_on: ["2.1"]
+depends_on: []
 ---
 
 # Story 4.1 — Quality Gate Data Models

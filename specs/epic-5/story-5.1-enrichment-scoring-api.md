@@ -67,12 +67,14 @@ All database access uses `_get_db_connection()` with try/finally cleanup. All re
 - **When** I call `POST /atoms/enrich` with `{"force": false}`
 - **Then** the response is 202 with `{"task_id": "..."}` and the task is created in `server/tasks.py`
 - **And** polling `GET /tasks/{task_id}` eventually shows `status: completed`
+- **Note:** The background worker obtains its provider via `get_registry().get_provider(IntelligenceStage.enrichment)` from `pipeline/intelligence/registry.py`. It does NOT receive a provider from request context.
 
 ### AC8: Batch scoring trigger
 - **Given** there are enriched atoms without scores
 - **When** I call `POST /atoms/score`
 - **Then** the response is 202 with `{"task_id": "..."}` and the task is created in `server/tasks.py`
 - **And** polling `GET /tasks/{task_id}` eventually shows `status: completed`
+- **Note:** The background worker obtains its provider via `get_registry().get_provider(IntelligenceStage.scoring)` from `pipeline/intelligence/registry.py`. It does NOT receive a provider from request context.
 
 ### AC9: Validation errors
 - **Given** a request body with an invalid `provider` value (e.g., empty string)
