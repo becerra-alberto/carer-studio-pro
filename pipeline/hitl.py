@@ -412,6 +412,42 @@ def _render_gate_c(
                 f"  Fix [{suggestion.location}]: {suggestion.issue} -> {suggestion.suggestion}"
             )
 
+    # Quality gate section
+    lines.append("")
+    if lint_result.quality_pass is None:
+        lines.append("Quality:  [Quality gate skipped]")
+    else:
+        quality_status = "PASS" if lint_result.quality_pass else "FAIL"
+        overall_score = lint_result.overall_quality_score
+        score_str = f"{overall_score:.2f}/5.00" if overall_score is not None else "n/a"
+        provider = lint_result.quality_provider or "unknown"
+        lines.append(f"Quality:  {quality_status}  (overall={score_str}, provider={provider})")
+
+        if lint_result.quality_warnings:
+            for w in lint_result.quality_warnings:
+                lines.append(f"  Quality warning: {w}")
+
+        if lint_result.quality_failures:
+            for f in lint_result.quality_failures:
+                lines.append(f"  Quality FAIL: {f}")
+
+        if lint_result.quality_scores:
+            failing_scores = [
+                s for s in lint_result.quality_scores
+                if isinstance(s, dict) and s.get("overall", 5.0) < 3.0
+            ]
+            if failing_scores:
+                lines.append("  Failing bullets:")
+                for s in failing_scores:
+                    loc = s.get("location", "unknown")
+                    overall = s.get("overall", 0.0)
+                    issues = s.get("issues", [])
+                    revision = s.get("revision_instruction") or ""
+                    issues_str = "; ".join(issues) if issues else "no issues listed"
+                    lines.append(f"    [{loc}] score={overall:.1f} — {issues_str}")
+                    if revision:
+                        lines.append(f"      Revision: {revision}")
+
     lines.append("")
     lines.append(f"Atoms used:       {len(selection)}")
     lines.append(f"Must-haves:       {len(covered)}/{len(must_haves)} covered")
