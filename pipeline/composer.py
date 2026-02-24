@@ -352,6 +352,67 @@ def _build_enriched_atoms_payload(
     return enriched_payload, has_any_enrichment
 
 
+def _load_enrichments(
+    conn: "sqlite3.Connection | None",
+    atom_ids: list[str],
+) -> dict[str, dict]:
+    """Query enriched_atoms for the given atom_ids.
+
+    Returns a dict mapping atom_id -> {enriched_text, quality_score, gap_labels}.
+    Returns empty dict if conn is None, atom_ids is empty, or the table does not exist.
+    """
+    if conn is None or not atom_ids:
+        return {}
+    try:
+        placeholders = ",".join("?" * len(atom_ids))
+        rows = conn.execute(
+            f"""
+            SELECT atom_id, enriched_text, score_overall, gap_labels
+            FROM enriched_atoms
+            WHERE atom_id IN ({placeholders})
+            ORDER BY created_at DESC
+            """,
+            atom_ids,
+        ).fetchall()
+        enrichments: dict[str, dict] = {}
+        for atom_id, enriched_text, score_overall, gap_labels_raw in rows:
+            if atom_id not in enrichments:
+                gap_labels = json.loads(gap_labels_raw) if gap_labels_raw else []
+                enrichments[atom_id] = {
+                    "enriched_text": enriched_text,
+                    "quality_score": score_overall,
+                    "gap_labels": gap_labels,
+                }
+        return enrichments
+    except sqlite3.OperationalError:
+        return {}
+
+
+def _build_enriched_atoms_json(
+    atoms: list[dict[str, Any]],
+    enrichments: dict[str, dict],
+) -> list[dict[str, Any]]:
+    """Build the enriched atoms payload for v2 prompts.
+
+    Each entry contains atom_id, text (raw), enriched_text (null if no enrichment),
+    atom_type, quality_score (null if no enrichment), gap_labels.
+    """
+    result = []
+    for atom in atoms:
+        atom_id = atom.get("atom_id", "")
+        enrichment = enrichments.get(atom_id)
+        entry: dict[str, Any] = {
+            "atom_id": atom_id,
+            "text": atom.get("text_canonical", ""),
+            "enriched_text": enrichment["enriched_text"] if enrichment else None,
+            "atom_type": atom.get("atom_type", ""),
+            "quality_score": enrichment["quality_score"] if enrichment else None,
+            "gap_labels": enrichment["gap_labels"] if enrichment else [],
+        }
+        result.append(entry)
+    return result
+
+
 def compose_resume(
     analysis: dict[str, Any],
     atoms: list[dict[str, Any]],

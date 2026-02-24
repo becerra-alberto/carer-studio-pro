@@ -2,7 +2,7 @@
 id: "3.4"
 epic: 3
 title: "Composer v2 Unit Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium
