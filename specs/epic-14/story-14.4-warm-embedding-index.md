@@ -2,7 +2,7 @@
 id: "14.4"
 epic: 14
 title: "Warm Embedding Index — Session-Persistent Model Loading"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

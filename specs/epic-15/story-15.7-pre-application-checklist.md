@@ -2,7 +2,7 @@
 id: "15.7"
 epic: 15
 title: "Pre-Application Checklist Integrated into generate_assets()"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

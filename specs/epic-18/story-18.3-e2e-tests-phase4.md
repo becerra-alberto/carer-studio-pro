@@ -2,7 +2,7 @@
 id: "18.3"
 epic: 18
 title: "Playwright E2E Tests for Phase 4 Endpoints"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

@@ -2,7 +2,7 @@
 id: "14.1"
 epic: 14
 title: "Parallel Resume + Cover Letter Composition"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: large

@@ -2,7 +2,7 @@
 id: "17.1"
 epic: 17
 title: "Application Outcome Recording + Feedback Capture"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

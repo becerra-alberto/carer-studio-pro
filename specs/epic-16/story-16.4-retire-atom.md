@@ -2,7 +2,7 @@
 id: "16.4"
 epic: 16
 title: "Retire Atom CLI and Retriever Verification"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: small

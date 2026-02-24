@@ -2,7 +2,7 @@
 id: "15.1"
 epic: 15
 title: "Status Dashboard CLI Command"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: large

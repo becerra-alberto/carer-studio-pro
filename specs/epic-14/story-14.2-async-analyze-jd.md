@@ -2,7 +2,7 @@
 id: "14.2"
 epic: 14
 title: "Async analyze_jd — Background Analysis with Run ID Return"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: large

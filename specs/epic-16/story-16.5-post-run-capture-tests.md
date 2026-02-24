@@ -2,7 +2,7 @@
 id: "16.5"
 epic: 16
 title: "Post-Run Atom Capture Prompt and Module K Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

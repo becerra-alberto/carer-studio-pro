@@ -2,7 +2,7 @@
 id: "13.1"
 epic: 13
 title: "Expand applications.status CHECK + application_status_history Table (Migration 011)"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium
