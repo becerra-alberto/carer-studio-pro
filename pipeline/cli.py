@@ -1672,3 +1672,132 @@ def start_server(argv: list[str] | None = None) -> None:
     except Exception as exc:
         logging.error("Failed to start server: %s", exc)
         sys.exit(1)
+
+
+def intelligence_status_cli(argv: list[str] | None = None) -> None:
+    """Print a formatted table of intelligence provider health for each stage."""
+    import time
+
+    from pipeline.intelligence.config import VALID_STAGES
+    from pipeline.intelligence.protocol import IntelligenceStage
+    from pipeline.intelligence.registry import get_registry
+
+    parser = argparse.ArgumentParser(
+        prog="intelligence-status",
+        description="Show configured intelligence providers and their health status for each pipeline stage.",
+    )
+    _add_common_args(parser)
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    registry = get_registry()
+
+    # Build ordered list of stages in IntelligenceStage enum order
+    stages = [stage.value for stage in IntelligenceStage]
+
+    rows: list[dict] = []
+    for stage in stages:
+        provider_type, model = registry._stage_config(stage)
+        provider = registry._get_or_create(provider_type, model)
+
+        t0 = time.perf_counter()
+        try:
+            healthy = provider.health_check()
+            latency_ms: float | None = (time.perf_counter() - t0) * 1000
+        except Exception:
+            healthy = False
+            latency_ms = None
+
+        rows.append(
+            {
+                "stage": stage,
+                "provider_name": provider.provider_name,
+                "model_id": model,
+                "healthy": healthy,
+                "latency_ms": latency_ms,
+            }
+        )
+
+    # Column widths
+    col_stage = max(len("Stage"), max(len(r["stage"]) for r in rows))
+    col_provider = max(len("Provider"), max(len(r["provider_name"]) for r in rows))
+    col_model = max(len("Model"), max(len(r["model_id"]) for r in rows))
+    col_health = len("Health")
+    col_latency = len("Latency(ms)")
+
+    header = (
+        f"{'Stage':{col_stage}}  "
+        f"{'Provider':{col_provider}}  "
+        f"{'Model':{col_model}}  "
+        f"{'Health':{col_health}}  "
+        f"{'Latency(ms)':{col_latency}}"
+    )
+    separator = "-" * len(header)
+    print(header)
+    print(separator)
+
+    for row in rows:
+        health_str = "PASS" if row["healthy"] else "FAIL"
+        latency_str = f"{row['latency_ms']:.1f}" if row["latency_ms"] is not None else "N/A"
+        prefix = "  " if row["healthy"] else "! "
+        line = (
+            f"{prefix}"
+            f"{row['stage']:{col_stage}}  "
+            f"{row['provider_name']:{col_provider}}  "
+            f"{row['model_id']:{col_model}}  "
+            f"{health_str:{col_health}}  "
+            f"{latency_str:{col_latency}}"
+        )
+        print(line)
+
+
+def intelligence_test_cli(argv: list[str] | None = None) -> None:
+    """Send a trivial prompt through the configured provider for a given stage."""
+    import time
+
+    from pipeline.intelligence.config import VALID_STAGES
+    from pipeline.intelligence.protocol import IntelligenceStage
+    from pipeline.intelligence.registry import get_registry
+    from pipeline.llm import LLMInvocationError
+
+    valid_stage_values = [stage.value for stage in IntelligenceStage]
+
+    parser = argparse.ArgumentParser(
+        prog="intelligence-test",
+        description="Send a trivial prompt through the configured provider for a pipeline stage to verify connectivity.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--stage",
+        required=True,
+        help=f"Pipeline stage to test. Valid values: {', '.join(valid_stage_values)}",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    if args.stage not in valid_stage_values:
+        print(
+            f"Error: unknown stage {args.stage!r}. "
+            f"Valid stages: {', '.join(valid_stage_values)}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    registry = get_registry()
+    provider_type, model = registry._stage_config(args.stage)
+    provider = registry._get_or_create(provider_type, model)
+
+    test_prompt = "Hello, respond with 'OK'"
+    t0 = time.perf_counter()
+    try:
+        response_text = provider.invoke(test_prompt)
+        latency_ms = (time.perf_counter() - t0) * 1000
+    except (LLMInvocationError, Exception) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    print(f"Response:  {response_text.strip()}")
+    print(f"Latency:   {latency_ms:.1f}ms")
+    print(f"Provider:  {provider.provider_name}")
+    print(f"Model:     {model}")
+    sys.exit(0)
