@@ -2,7 +2,8 @@
 
 Provides a read-only summary of the job search pipeline state:
 application counts by status, recency metrics, lint score averages,
-intermediate-state detection, company history, and atom usage analytics.
+intermediate-state detection, company history, atom usage analytics,
+and archetype/seniority analytics.
 """
 
 from __future__ import annotations
@@ -155,6 +156,91 @@ def dashboard_summary(conn: sqlite3.Connection) -> dict:
         "avg_lint_score": avg_lint_score,
         "lint_score_count": len(lint_scores),
         "intermediate_state_applications": intermediate_state_applications,
+    }
+
+
+def archetype_analytics(conn: sqlite3.Connection) -> dict:
+    """Compute role archetype and seniority analytics from confirmed analyses.
+
+    Queries application_analysis (joined with applications) where
+    status = 'confirmed' to produce:
+    - Count by role archetype
+    - Count by seniority level
+    - Cross-tabulation matrix (archetype x seniority)
+    - Concentration warnings (any archetype > 60% of total)
+
+    Args:
+        conn: Open SQLite connection (read-only queries only).
+
+    Returns:
+        Dict with keys:
+            archetype_counts: dict mapping archetype string to int count
+            seniority_counts: dict mapping seniority string to int count
+            matrix: dict of {archetype: {seniority: count}}
+            concentration_warnings: list of warning strings
+            total: int total confirmed analyses
+    """
+    # --- Count by role archetype ---
+    archetype_rows = conn.execute(
+        """
+        SELECT aa.role_archetype, COUNT(*)
+        FROM application_analysis aa
+        WHERE aa.status = 'confirmed'
+        GROUP BY aa.role_archetype
+        """
+    ).fetchall()
+    archetype_counts: dict[str, int] = {}
+    for archetype, count in archetype_rows:
+        archetype_counts[archetype] = count
+
+    # --- Count by seniority level ---
+    seniority_rows = conn.execute(
+        """
+        SELECT aa.seniority_level, COUNT(*)
+        FROM application_analysis aa
+        WHERE aa.status = 'confirmed'
+        GROUP BY aa.seniority_level
+        """
+    ).fetchall()
+    seniority_counts: dict[str, int] = {}
+    for seniority, count in seniority_rows:
+        seniority_counts[seniority] = count
+
+    # --- Cross-tabulation matrix ---
+    matrix_rows = conn.execute(
+        """
+        SELECT aa.role_archetype, aa.seniority_level, COUNT(*)
+        FROM application_analysis aa
+        WHERE aa.status = 'confirmed'
+        GROUP BY aa.role_archetype, aa.seniority_level
+        """
+    ).fetchall()
+    matrix: dict[str, dict[str, int]] = {}
+    for archetype, seniority, count in matrix_rows:
+        if archetype not in matrix:
+            matrix[archetype] = {}
+        matrix[archetype][seniority] = count
+
+    # --- Total confirmed ---
+    total = sum(archetype_counts.values())
+
+    # --- Concentration warnings ---
+    concentration_warnings: list[str] = []
+    if total > 0:
+        for archetype, count in archetype_counts.items():
+            pct = count / total
+            if pct > 0.60:
+                concentration_warnings.append(
+                    f"heavily concentrated in {archetype} "
+                    f"({count}/{total}, {pct:.0%})"
+                )
+
+    return {
+        "archetype_counts": archetype_counts,
+        "seniority_counts": seniority_counts,
+        "matrix": matrix,
+        "concentration_warnings": concentration_warnings,
+        "total": total,
     }
 
 
