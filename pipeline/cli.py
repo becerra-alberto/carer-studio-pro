@@ -1267,6 +1267,44 @@ def search_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def atom_health_cli(argv: list[str] | None = None) -> None:
+    """Display a health report for the atom database."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="atom-health",
+        description="Display a health report for the atom database: "
+        "freshness, coverage gaps, and quality metrics.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_health import atom_health_report, format_health_report
+
+        report = atom_health_report(conn)
+        print(format_health_report(report))
+    finally:
+        conn.close()
+
+
 _VALID_FEEDBACK_SOURCES = (
     "recruiter",
     "interviewer",
