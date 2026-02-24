@@ -18,6 +18,7 @@ application_analysis but writes nothing.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import re
@@ -27,6 +28,12 @@ import threading
 import numpy as np
 
 from pipeline.retriever import ScoredAtom, _tokenize_must_have, rank_atoms
+
+# ---------------------------------------------------------------------------
+# Enrichment ranking constants
+# ---------------------------------------------------------------------------
+
+ENRICHMENT_BONUS = 0.05
 
 
 # ---------------------------------------------------------------------------
@@ -308,11 +315,46 @@ def _enrich_keyword_atoms(
     return keyword_atoms
 
 
+def _load_enriched_text(
+    conn: sqlite3.Connection,
+    atom_ids: list[str],
+) -> dict[str, str]:
+    """Query enriched_atoms for the most recent enriched_text per atom_id.
+
+    Returns a dict mapping atom_id -> enriched_text for atoms that have
+    an enrichment record. Returns an empty dict if the enriched_atoms
+    table does not exist or atom_ids is empty.
+    """
+    if not atom_ids:
+        return {}
+    try:
+        placeholders = ",".join("?" * len(atom_ids))
+        rows = conn.execute(
+            f"""
+            SELECT atom_id, enriched_text
+            FROM enriched_atoms
+            WHERE atom_id IN ({placeholders})
+            ORDER BY created_at DESC
+            """,
+            atom_ids,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return {}
+
+    # Keep only the most recent enrichment per atom_id (first due to DESC order)
+    result: dict[str, str] = {}
+    for atom_id, enriched_text in rows:
+        if atom_id not in result:
+            result[atom_id] = enriched_text
+    return result
+
+
 def expand_candidates(
     conn: sqlite3.Connection,
     analysis: dict,
     *,
     top_k: int = 40,
+    prefer_enriched: bool = True,
 ) -> list[ScoredAtom]:
     """Stage 1 hybrid retrieval: two-path candidate expansion.
 
@@ -330,10 +372,16 @@ def expand_candidates(
     keyword scores of zero. Keyword-only atoms get semantic_similarity_score
     of zero.
 
+    When prefer_enriched=True (default), atoms with an enriched_text record
+    in the enriched_atoms table have their text_canonical field replaced with
+    the enriched text; the original text is stored in raw_text.
+
     Args:
         conn: Open SQLite connection with migrations applied.
         analysis: Confirmed analysis dict with must_haves, keywords, rubric.
         top_k: Maximum number of atoms from the semantic path.
+        prefer_enriched: When True, substitute enriched_text for text_canonical
+            on atoms that have enrichment records.
 
     Returns:
         Deduplicated list of ScoredAtom from both paths.
@@ -396,6 +444,23 @@ def expand_candidates(
         if atom_id not in seen:
             result.append(sem_atom)
             seen.add(atom_id)
+
+    # Apply enriched text substitution when prefer_enriched=True
+    if prefer_enriched and result:
+        all_ids = [a.atom_id for a in result]
+        enriched_by_id = _load_enriched_text(conn, all_ids)
+        if enriched_by_id:
+            enriched_result: list[ScoredAtom] = []
+            for atom in result:
+                enriched_text = enriched_by_id.get(atom.atom_id)
+                if enriched_text:
+                    atom = dataclasses.replace(
+                        atom,
+                        text_canonical=enriched_text,
+                        raw_text=atom.text_canonical,
+                    )
+                enriched_result.append(atom)
+            return enriched_result
 
     return result
 
@@ -578,6 +643,9 @@ def constrained_rerank(
     scored_candidates: list[tuple[float, ScoredAtom]] = []
     for atom in candidates:
         score = _compute_composite_score(atom, rubric, semantic_weight)
+        # Apply enrichment bonus: atoms with raw_text set have enriched text substituted
+        if atom.raw_text is not None:
+            score = round(score + ENRICHMENT_BONUS, 4)
         scored_candidates.append((score, atom))
 
     # Sort by (composite_score descending, atom_id ascending) for determinism

@@ -1,15 +1,16 @@
 """Unit tests for the Composer module (pipeline/composer.py).
 
 Covers: resume and cover letter validation, citation auditing, repair loop logic,
-and cross-cutting edge cases. All LLM calls are mocked — no network or claude
-binary access required.
+cross-cutting edge cases, and enrichment-aware prompt selection (Story 3.3).
+All LLM calls are mocked — no network or claude binary access required.
 
 Test classes:
-  TestComposeResume       — resume composition and validation rules
-  TestComposeCoverLetter  — cover letter composition and validation rules
-  TestCitationAudit       — citation_audit() function in isolation
-  TestRepairLoop          — single-pass repair loop behavior
-  TestEdgeCases           — error propagation and CompositionError attributes
+  TestComposeResume             — resume composition and validation rules
+  TestComposeCoverLetter        — cover letter composition and validation rules
+  TestCitationAudit             — citation_audit() function in isolation
+  TestRepairLoop                — single-pass repair loop behavior
+  TestEdgeCases                 — error propagation and CompositionError attributes
+  TestEnrichmentComposition     — v2/v1 prompt selection and enriched_atoms_json building
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from __future__ import annotations
 import copy
 import json
 import pathlib
+import sqlite3
+import uuid
 from typing import Any
 from unittest.mock import patch, MagicMock
 
@@ -565,3 +568,269 @@ class TestEdgeCases:
         assert isinstance(err.prompt_version, str)
         assert len(err.original_errors) >= 1
         assert len(err.repair_errors) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Helpers for enrichment tests (Story 3.3)
+# ---------------------------------------------------------------------------
+
+NOW_ENRICH = "2026-02-24T00:00:00"
+
+
+def _make_enriched_conn(
+    atom_ids: list[str],
+    enriched_ids: list[str],
+) -> sqlite3.Connection:
+    """Create an in-memory SQLite DB with atoms and enriched_atoms tables.
+
+    Args:
+        atom_ids: All atom IDs to insert into atoms table.
+        enriched_ids: Subset of atom_ids that have enrichment records.
+
+    Returns:
+        Open in-memory sqlite3.Connection.
+    """
+    conn = sqlite3.connect(":memory:")
+    conn.execute("""
+        CREATE TABLE atoms (
+            atom_id TEXT PRIMARY KEY,
+            atom_type TEXT,
+            text_canonical TEXT
+        )
+    """)
+    for aid in atom_ids:
+        conn.execute(
+            "INSERT INTO atoms VALUES (?, ?, ?)",
+            (aid, "achievement", f"raw text for {aid}"),
+        )
+    conn.execute("""
+        CREATE TABLE enriched_atoms (
+            enrichment_id TEXT PRIMARY KEY,
+            atom_id TEXT,
+            enriched_text TEXT,
+            enrichment_version TEXT,
+            provider_name TEXT,
+            model_id TEXT,
+            score_overall REAL DEFAULT 0.0,
+            gap_labels TEXT DEFAULT '[]',
+            review_verdict TEXT DEFAULT 'pending_review',
+            created_at TEXT,
+            updated_at TEXT
+        )
+    """)
+    for aid in enriched_ids:
+        conn.execute(
+            """
+            INSERT INTO enriched_atoms
+                (enrichment_id, atom_id, enriched_text, enrichment_version,
+                 provider_name, model_id, score_overall, gap_labels,
+                 review_verdict, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                str(uuid.uuid4()),
+                aid,
+                f"enriched: polished text for {aid}",
+                "v1",
+                "claude",
+                "claude-opus-4-6",
+                4.5,
+                '["weak_evidence"]',
+                "passed",
+                NOW_ENRICH,
+                NOW_ENRICH,
+            ),
+        )
+    conn.commit()
+    return conn
+
+
+def _no_enriched_atoms_table_conn() -> sqlite3.Connection:
+    """Return a DB that has NO enriched_atoms table (simulates pre-migration state)."""
+    conn = sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE atoms (atom_id TEXT PRIMARY KEY)")
+    conn.commit()
+    return conn
+
+
+# ---------------------------------------------------------------------------
+# TestEnrichmentComposition (Story 3.3)
+# ---------------------------------------------------------------------------
+
+
+class TestEnrichmentComposition:
+    """Tests for enrichment-aware v2/v1 prompt selection and payload building."""
+
+    def test_no_conn_uses_v1_prompt(self):
+        """conn=None → v1 prompt used, atoms_json passed in v1 format."""
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_resume(_valid_analysis(), _valid_atoms())
+
+        assert isinstance(result, ResumeJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v1" in prompt_file
+        assert "v2" not in prompt_file
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "atoms_json" in invoke_vars
+        assert "enriched_atoms_json" not in invoke_vars
+
+    def test_empty_enriched_table_uses_v1_prompt(self):
+        """conn provided but enriched_atoms table empty → v1 prompt, v1 format."""
+        atom_ids = ["atom-uuid-001", "atom-uuid-002"]
+        # Conn has enriched_atoms table but no rows for our atoms
+        conn = _make_enriched_conn(atom_ids, enriched_ids=[])
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_resume(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, ResumeJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v1" in prompt_file and "v2" not in prompt_file
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "atoms_json" in invoke_vars
+        assert "enriched_atoms_json" not in invoke_vars
+
+    def test_all_enriched_atoms_uses_v2_prompt_resume(self):
+        """All atoms have enrichments → v2 prompt, enriched_atoms_json with enriched_text."""
+        atom_ids = ["atom-uuid-001", "atom-uuid-002"]
+        conn = _make_enriched_conn(atom_ids, enriched_ids=atom_ids)
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_resume(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, ResumeJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v2" in prompt_file
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "enriched_atoms_json" in invoke_vars
+        assert "atoms_json" not in invoke_vars
+
+        payload = json.loads(invoke_vars["enriched_atoms_json"])
+        assert len(payload) == 2
+        for entry in payload:
+            assert entry["enriched_text"] is not None
+            assert entry["enriched_text"].startswith("enriched:")
+            assert entry["text"] is not None  # raw text always present
+            assert "atom_id" in entry
+            assert "atom_type" in entry
+            assert "quality_score" in entry
+            assert "gap_labels" in entry
+            assert entry["quality_score"] == pytest.approx(4.5)
+            assert entry["gap_labels"] == ["weak_evidence"]
+
+    def test_v2_prompt_includes_role_archetype_and_seniority(self):
+        """When v2 prompt is selected, role_archetype and seniority_level are in invoke_vars."""
+        atom_ids = ["atom-uuid-001", "atom-uuid-002"]
+        conn = _make_enriched_conn(atom_ids, enriched_ids=atom_ids)
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            compose_resume(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "role_archetype" in invoke_vars
+        assert "seniority_level" in invoke_vars
+        assert "career_writing_principles" in invoke_vars
+        assert invoke_vars["role_archetype"] == "engineering"
+        assert invoke_vars["seniority_level"] == "senior"
+
+    def test_mixed_enrichment_builds_partial_enriched_payload(self):
+        """atom-uuid-001 enriched, atom-uuid-002 not → mixed payload with null enriched_text."""
+        conn = _make_enriched_conn(
+            atom_ids=["atom-uuid-001", "atom-uuid-002"],
+            enriched_ids=["atom-uuid-001"],
+        )
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            compose_resume(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        invoke_vars = mock_invoke.call_args[0][1]
+        # v2 used because at least one atom has enrichment
+        assert "enriched_atoms_json" in invoke_vars
+
+        payload = json.loads(invoke_vars["enriched_atoms_json"])
+        by_id = {e["atom_id"]: e for e in payload}
+
+        # atom-uuid-001: has enrichment
+        assert by_id["atom-uuid-001"]["enriched_text"] is not None
+        assert by_id["atom-uuid-001"]["quality_score"] == pytest.approx(4.5)
+
+        # atom-uuid-002: no enrichment
+        assert by_id["atom-uuid-002"]["enriched_text"] is None
+        assert by_id["atom-uuid-002"]["quality_score"] is None
+        assert by_id["atom-uuid-002"]["gap_labels"] == []
+
+    def test_missing_enriched_atoms_table_falls_back_to_v1(self):
+        """enriched_atoms table missing (no migration 015) → v1 fallback, no crash."""
+        conn = _no_enriched_atoms_table_conn()
+        fixture = _load_resume_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_resume(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, ResumeJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v1" in prompt_file and "v2" not in prompt_file
+
+    def test_cover_letter_all_enriched_uses_v2_prompt(self):
+        """Cover letter: all enriched → v2 prompt, enriched_atoms_json, no distinct_role_count."""
+        atom_ids = ["atom-uuid-001", "atom-uuid-002"]
+        conn = _make_enriched_conn(atom_ids, enriched_ids=atom_ids)
+        fixture = _load_cover_letter_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_cover_letter(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, CoverLetterJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v2" in prompt_file
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "enriched_atoms_json" in invoke_vars
+        assert "role_archetype" in invoke_vars
+        assert "seniority_level" in invoke_vars
+        assert "career_writing_principles" in invoke_vars
+        # Cover letter v2 does NOT have distinct_role_count
+        assert "distinct_role_count" not in invoke_vars
+
+    def test_cover_letter_no_enrichment_uses_v1_prompt(self):
+        """Cover letter: no enrichment → v1 prompt, atoms_json format."""
+        atom_ids = ["atom-uuid-001", "atom-uuid-002"]
+        conn = _make_enriched_conn(atom_ids, enriched_ids=[])
+        fixture = _load_cover_letter_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_cover_letter(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, CoverLetterJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v1" in prompt_file and "v2" not in prompt_file
+        invoke_vars = mock_invoke.call_args[0][1]
+        assert "atoms_json" in invoke_vars
+
+    def test_cover_letter_missing_table_falls_back_to_v1(self):
+        """Cover letter: missing enriched_atoms table → v1 fallback, no crash."""
+        conn = _no_enriched_atoms_table_conn()
+        fixture = _load_cover_letter_fixture()
+
+        with patch("pipeline.composer.invoke", return_value=fixture) as mock_invoke:
+            result = compose_cover_letter(_valid_analysis(), _valid_atoms(), conn=conn)
+
+        assert isinstance(result, CoverLetterJSON)
+        prompt_file = mock_invoke.call_args[0][0]
+        assert "v1" in prompt_file and "v2" not in prompt_file
+
+    def test_citation_audit_still_works_with_enriched_atom_ids(self):
+        """citation_audit() works correctly regardless of enrichment state."""
+        fixture = _load_resume_fixture()
+        resume = ResumeJSON.model_validate(fixture)
+        selection = {a["atom_id"] for a in _valid_atoms()}
+
+        result = citation_audit(resume, selection)
+        # Should pass — citation_audit doesn't know or care about enrichment
+        assert isinstance(result, CitationAuditResult)
+        assert result.passed is True
