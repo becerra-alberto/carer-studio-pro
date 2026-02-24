@@ -12,16 +12,16 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 - Fail closed. Bad output is never silently written. Errors always surfaced.
 - Pipeline must complete end-to-end in under 5 minutes (later phases).
 
-**Current phase:** Phase 2 (Modules C–F). Phase 1 (36 stories) is complete and merged.
+**Current phase:** Phase 4 complete. Phase 5 (Modules L–O) is next.
 
 ## Phase Roadmap
 
 | Phase | Modules | Status | Summary |
 |-------|---------|--------|---------|
 | 1 | A (JD Capture), B (Document Ingestion) | Complete | Chrome extension + ingestion pipeline, 36 stories |
-| 2 | C (JD Analyzer), D (Retriever v1), E (Composer), F (Linter/Renderer) | In Progress | End-to-end generation: JD → tailored PDFs |
-| 3 | G (Embedding Index & Hybrid Retrieval), H (Regression Harness) | Planned | Semantic retrieval + golden-set regression testing |
-| 4 | I (Speed/Caching), J (Application Intelligence), K (Search Dashboard) | Planned | Performance, analytics, and UX polish |
+| 2 | C (JD Analyzer), D (Retriever v1), E (Composer), F (Linter/Renderer) | Complete | End-to-end generation: JD → tailored PDFs |
+| 3 | G (Embedding Index & Hybrid Retrieval), H (Regression Harness) | Complete | Semantic retrieval + golden-set regression testing |
+| 4 | I (Speed/Caching), J (Application Intelligence), K (Search Dashboard) | Complete | Speed/Session Intelligence, Application Tracker, Atom Health, Quality Feedback |
 | 5 | L (Form Filler), M (ATS Adapters), N (Outreach Assist), O (Feedback Loop) | Planned | Application submission assist + closing the loop |
 
 PRDs: `phase{1-5}_prd_prompt.md` in the repo root.
@@ -61,6 +61,19 @@ start-server                    # Start FastAPI server (default port 8099)
 ingest-artifacts                # Process career documents from ./user_docs/ (default)
 ingest-artifacts --full         # Full pipeline: ingest → boilerplate → atomize → dedup
 review-atoms                    # Interactive HITL atom review queue
+
+# Application Tracker (Phase 4 — Module J)
+status                          # Application status dashboard
+update-status                   # Update application status with history tracking
+insights                        # Analytics: company history, atom usage, lint trends
+search                          # Search/filter application history
+diff-runs                       # Compare two runs of the same application
+
+# Atom Health (Phase 4 — Module K)
+atom-health                     # Atom database health report
+add-atom                        # Manual atom capture (review_status=pending)
+edit-atom                       # Edit atom in $EDITOR
+retire-atom                     # Retire atom from retrieval
 
 # Tests
 pytest                          # Unit tests (pipeline) from project root
@@ -266,7 +279,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 - Configurable port (default 8099).
 - Applies migrations on startup.
 - Rotating log file for requests and errors.
-- Current endpoints: `POST /capture`, `GET /status`, `POST /analyze`, `GET /analysis/{application_id}`.
+- Current endpoints: `POST /capture`, `GET /status`, `POST /analyze`, `GET /analysis/{application_id}`, `GET /dashboard`, `POST /applications/{id}/status`, `GET /applications/search`, `GET /atoms/health`, `POST /atoms`, `PATCH /atoms/{id}/retire`.
 - All request/response bodies validated via Pydantic models.
 - New endpoints require a Playwright test before merge.
 
@@ -298,5 +311,8 @@ Empty required fields = validation failure. Check for empty strings, not just st
 `applications` — captured job descriptions from extension (Module A writes, later phases read).
 `roles` — company/title/dates for atom association.
 `failed_atomization` — quarantined LLM outputs that failed schema validation, with raw output and error details.
+`application_status_history` — status transition records with timestamps, actor, and notes.
+`application_feedback` — qualitative feedback from recruiters/interviewers linked to applications.
+`cache` — content-hash cache for LLM output caching (key, output_json, prompt_file, created_at).
 
 Full schema in `/db/migrations/001_initial_schema.sql`.
