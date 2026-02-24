@@ -1801,3 +1801,403 @@ def intelligence_test_cli(argv: list[str] | None = None) -> None:
     print(f"Provider:  {provider.provider_name}")
     print(f"Model:     {model}")
     sys.exit(0)
+
+
+def score_atoms_cli(argv: list[str] | None = None) -> None:
+    """Score atoms across five quality dimensions using the configured intelligence provider."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="score-atoms",
+        description="Score atoms across five quality dimensions (technical_depth, "
+        "commercial_relevance, seniority_signal, evidence_quality, clarity). "
+        "By default, scores all accepted atoms lacking a current-version score.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    parser.add_argument(
+        "--atom-id",
+        default=None,
+        metavar="ID",
+        help="Score a single atom by ID",
+    )
+    parser.add_argument(
+        "--provider",
+        default=None,
+        metavar="NAME",
+        help="Override the default scoring provider (e.g. claude_subprocess)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        metavar="MODEL_ID",
+        help="Override the provider's default model",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    from pipeline.intelligence.registry import get_registry
+    from pipeline.db.migrator import get_connection, run_migrations
+    from pipeline.atom_scorer import score_atom, score_atoms_batch
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        # Resolve provider
+        registry = get_registry()
+        if args.provider:
+            model = args.model or "haiku"
+            provider = registry._get_or_create(args.provider, model)
+        elif args.model:
+            provider_type, _ = registry._stage_config("scoring")
+            provider = registry._get_or_create(provider_type, args.model)
+        else:
+            provider = registry.get_provider("scoring")
+
+        if args.atom_id:
+            # Single atom mode
+            row = conn.execute(
+                "SELECT text_canonical, atom_type FROM atoms WHERE atom_id = ?",
+                (args.atom_id,),
+            ).fetchone()
+            if row is None:
+                print(f"Error: atom_id {args.atom_id!r} not found.", file=sys.stderr)
+                sys.exit(1)
+
+            text_canonical, atom_type = row
+            print(f"Scoring atom {args.atom_id!r} ...", file=sys.stderr)
+
+            import datetime
+            import uuid
+            from pipeline.models.enrichment import AtomScore
+
+            score = score_atom(text_canonical, atom_type, provider)
+            # Reconstruct with correct atom_id (score_atom returns "" for atom_id)
+            now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+            final_score = AtomScore(
+                score_id=str(uuid.uuid4()),
+                atom_id=args.atom_id,
+                scorer_version=score.scorer_version,
+                provider_name=score.provider_name,
+                model_id=score.model_id,
+                technical_depth=score.technical_depth,
+                commercial_relevance=score.commercial_relevance,
+                seniority_signal=score.seniority_signal,
+                evidence_quality=score.evidence_quality,
+                clarity=score.clarity,
+                overall=score.overall,
+                gap_labels=score.gap_labels,
+                rationale=score.rationale,
+                created_at=now,
+            )
+            import json as _json
+            print(_json.dumps({
+                "atom_id": final_score.atom_id,
+                "overall": final_score.overall,
+                "technical_depth": final_score.technical_depth,
+                "commercial_relevance": final_score.commercial_relevance,
+                "seniority_signal": final_score.seniority_signal,
+                "evidence_quality": final_score.evidence_quality,
+                "clarity": final_score.clarity,
+                "gap_labels": final_score.gap_labels,
+                "scorer_version": final_score.scorer_version,
+                "provider_name": final_score.provider_name,
+                "model_id": final_score.model_id,
+            }))
+        else:
+            # Batch mode
+            total_atoms = conn.execute(
+                "SELECT COUNT(*) FROM atoms WHERE review_status = 'accepted'"
+            ).fetchone()[0]
+            print(f"Scoring up to {total_atoms} accepted atoms ...", file=sys.stderr)
+
+            results = score_atoms_batch(conn, provider=provider)
+
+            total_scored = len(results)
+            avg_overall = (
+                sum(s.overall for s in results) / total_scored if total_scored > 0 else 0.0
+            )
+            # Aggregate gap labels across all results
+            gap_counts: dict[str, int] = {}
+            for s in results:
+                for label in s.gap_labels:
+                    gap_counts[label] = gap_counts.get(label, 0) + 1
+            top_gaps = sorted(gap_counts.items(), key=lambda x: -x[1])[:5]
+            top_gap_labels = [label for label, _ in top_gaps]
+
+            import json as _json
+            print(_json.dumps({
+                "total_scored": total_scored,
+                "avg_overall": round(avg_overall, 4),
+                "top_gap_labels": top_gap_labels,
+            }))
+            print(
+                f"Done: scored {total_scored} atom(s), avg_overall={avg_overall:.4f}",
+                file=sys.stderr,
+            )
+    finally:
+        conn.close()
+
+
+def enrich_atoms_cli(argv: list[str] | None = None) -> None:
+    """Enrich atoms using career-coach writing principles via the configured intelligence provider."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="enrich-atoms",
+        description="Enrich atoms using career-coach writing principles. "
+        "By default, enriches all accepted atoms lacking a current-version enrichment.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    parser.add_argument(
+        "--atom-id",
+        default=None,
+        metavar="ID",
+        help="Enrich a single atom by ID",
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        default=False,
+        help="Re-enrich all atoms regardless of existing enrichments",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        default=False,
+        help="Preview enrichments without writing to the database",
+    )
+    parser.add_argument(
+        "--provider",
+        default=None,
+        metavar="NAME",
+        help="Override the default enrichment provider (e.g. claude_subprocess)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        metavar="MODEL_ID",
+        help="Override the provider's default model",
+    )
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        default=False,
+        help="Enter interactive review mode for flagged enrichments",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    from pipeline.intelligence.registry import get_registry
+    from pipeline.db.migrator import get_connection, run_migrations
+    from pipeline.enricher import enrich_atom, enrich_atoms_batch
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        # Resolve provider
+        registry = get_registry()
+        if args.provider:
+            model = args.model or "haiku"
+            provider = registry._get_or_create(args.provider, model)
+        elif args.model:
+            provider_type, _ = registry._stage_config("enrichment")
+            provider = registry._get_or_create(provider_type, args.model)
+        else:
+            provider = registry.get_provider("enrichment")
+
+        if args.review:
+            # Interactive review mode for flagged enrichments
+            _run_enrichment_review(conn)
+        elif args.atom_id:
+            # Single atom mode
+            row = conn.execute(
+                "SELECT atom_type, text_canonical FROM atoms WHERE atom_id = ?",
+                (args.atom_id,),
+            ).fetchone()
+            if row is None:
+                print(f"Error: atom_id {args.atom_id!r} not found.", file=sys.stderr)
+                sys.exit(1)
+
+            atom_type, text_canonical = row
+
+            # Look up latest score for this atom
+            from pipeline.models.enrichment import AtomScore
+            import json as _json
+
+            score_row = conn.execute(
+                """SELECT score_id, atom_id, scorer_version, provider_name, model_id,
+                          technical_depth, commercial_relevance, seniority_signal,
+                          evidence_quality, clarity, overall, gap_labels, rationale, created_at
+                   FROM atom_scores WHERE atom_id = ? ORDER BY created_at DESC LIMIT 1""",
+                (args.atom_id,),
+            ).fetchone()
+
+            atom_scores = None
+            if score_row is not None:
+                (
+                    score_id, _aid, scorer_version, pname, mid,
+                    tech, comm, sen, ev, clar, overall, gap_json, rat_json, cat,
+                ) = score_row
+                atom_scores = AtomScore(
+                    score_id=score_id,
+                    atom_id=_aid,
+                    scorer_version=scorer_version,
+                    provider_name=pname,
+                    model_id=mid,
+                    technical_depth=float(tech),
+                    commercial_relevance=float(comm),
+                    seniority_signal=float(sen),
+                    evidence_quality=float(ev),
+                    clarity=float(clar),
+                    overall=float(overall),
+                    gap_labels=_json.loads(gap_json or "[]"),
+                    rationale=_json.loads(rat_json or "{}"),
+                    created_at=cat,
+                )
+
+            print(f"Enriching atom {args.atom_id!r} ...", file=sys.stderr)
+            enriched = enrich_atom(
+                text_canonical,
+                atom_type,
+                atom_scores,
+                provider,
+                atom_id=args.atom_id,
+            )
+
+            if not args.dry_run:
+                from pipeline.enricher import _save_enriched_atom
+                _save_enriched_atom(conn, enriched)
+                conn.commit()
+
+            print(_json.dumps({
+                "atom_id": enriched.atom_id,
+                "enriched_text": enriched.enriched_text,
+                "review_verdict": enriched.review_verdict,
+                "review_reasons": enriched.review_reasons,
+                "transformations_applied": enriched.transformations_applied,
+                "dry_run": args.dry_run,
+            }))
+        else:
+            # Batch mode
+            total_atoms = conn.execute(
+                "SELECT COUNT(*) FROM atoms WHERE review_status = 'accepted'"
+            ).fetchone()[0]
+            print(
+                f"Enriching up to {total_atoms} accepted atoms "
+                f"(force={args.force}, dry_run={args.dry_run}) ...",
+                file=sys.stderr,
+            )
+
+            results = enrich_atoms_batch(
+                conn,
+                provider=provider,
+                force=args.force,
+                dry_run=args.dry_run,
+            )
+
+            total_enriched = len(results)
+            passed_count = sum(1 for e in results if e.review_verdict == "passed")
+            flagged_count = sum(1 for e in results if e.review_verdict == "flagged")
+            flagged_ids = [e.atom_id for e in results if e.review_verdict == "flagged"]
+
+            import json as _json
+            print(_json.dumps({
+                "total_enriched": total_enriched,
+                "passed_count": passed_count,
+                "flagged_count": flagged_count,
+                "flagged_atom_ids": flagged_ids,
+                "dry_run": args.dry_run,
+            }))
+            print(
+                f"Done: enriched {total_enriched} atom(s), "
+                f"passed={passed_count}, flagged={flagged_count}",
+                file=sys.stderr,
+            )
+    finally:
+        conn.close()
+
+
+def _run_enrichment_review(conn) -> None:
+    """Interactive review loop for flagged enrichments.
+
+    Displays each flagged enrichment with raw and enriched text, then prompts
+    the user to accept, revert, or skip. Writes verdict updates to DB.
+    """
+    rows = conn.execute(
+        """SELECT ea.enrichment_id, ea.atom_id, ea.enriched_text,
+                  a.text_canonical
+           FROM enriched_atoms ea
+           JOIN atoms a ON a.atom_id = ea.atom_id
+           WHERE ea.review_verdict = 'flagged'
+           ORDER BY ea.created_at ASC"""
+    ).fetchall()
+
+    if not rows:
+        print("No flagged enrichments to review.", file=sys.stderr)
+        return
+
+    print(f"Reviewing {len(rows)} flagged enrichment(s).", file=sys.stderr)
+
+    for enrichment_id, atom_id, enriched_text, raw_text in rows:
+        print("\n" + "=" * 70)
+        print(f"Atom ID: {atom_id}")
+        print("-" * 70)
+        print("RAW TEXT:")
+        print(f"  {raw_text}")
+        print("-" * 70)
+        print("ENRICHED TEXT:")
+        print(f"  {enriched_text}")
+        print("=" * 70)
+
+        while True:
+            try:
+                choice = input("[a]ccept / [r]evert / [s]kip: ").strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print("\nReview interrupted.", file=sys.stderr)
+                return
+
+            if choice in ("a", "accept"):
+                conn.execute(
+                    "UPDATE enriched_atoms SET review_verdict = 'accepted' "
+                    "WHERE enrichment_id = ?",
+                    (enrichment_id,),
+                )
+                conn.commit()
+                print(f"  -> Accepted enrichment for atom {atom_id}.", file=sys.stderr)
+                break
+            elif choice in ("r", "revert"):
+                conn.execute(
+                    "UPDATE enriched_atoms SET review_verdict = 'reverted' "
+                    "WHERE enrichment_id = ?",
+                    (enrichment_id,),
+                )
+                conn.commit()
+                print(f"  -> Reverted enrichment for atom {atom_id}.", file=sys.stderr)
+                break
+            elif choice in ("s", "skip"):
+                print(f"  -> Skipped atom {atom_id}.", file=sys.stderr)
+                break
+            else:
+                print("  Invalid choice. Enter 'a', 'r', or 's'.", file=sys.stderr)
