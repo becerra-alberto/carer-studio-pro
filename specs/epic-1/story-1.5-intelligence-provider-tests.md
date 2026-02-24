@@ -2,7 +2,7 @@
 id: "1.5"
 epic: 1
 title: "Intelligence Provider Unit Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

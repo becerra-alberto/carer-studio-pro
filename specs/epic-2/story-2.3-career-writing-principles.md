@@ -2,7 +2,7 @@
 id: "2.3"
 epic: 2
 title: "Career Writing Principles Reference Document"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: small

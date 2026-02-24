@@ -2,7 +2,7 @@
 id: "2.4"
 epic: 2
 title: "Enricher Module with Adversarial Review"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: large

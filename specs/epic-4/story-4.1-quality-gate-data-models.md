@@ -2,7 +2,7 @@
 id: "4.1"
 epic: 4
 title: "Quality Gate Data Models"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: small

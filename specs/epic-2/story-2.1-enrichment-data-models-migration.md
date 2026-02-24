@@ -2,7 +2,7 @@
 id: "2.1"
 epic: 2
 title: "Enrichment Data Models and Database Migration"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: small

@@ -2,7 +2,7 @@
 id: "3.2"
 epic: 3
 title: "Cover Letter Composer v2 Prompt"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

@@ -2,7 +2,7 @@
 id: "2.6"
 epic: 2
 title: "Atom Scorer and Enricher Unit Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

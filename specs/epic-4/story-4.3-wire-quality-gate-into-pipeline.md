@@ -2,7 +2,7 @@
 id: "4.3"
 epic: 4
 title: "Wire Quality Gate into Generation Pipeline"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: medium

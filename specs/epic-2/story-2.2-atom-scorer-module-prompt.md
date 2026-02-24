@@ -2,7 +2,7 @@
 id: "2.2"
 epic: 2
 title: "Atom Scorer Module and Prompt"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

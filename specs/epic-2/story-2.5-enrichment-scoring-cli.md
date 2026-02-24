@@ -2,7 +2,7 @@
 id: "2.5"
 epic: 2
 title: "Enrichment and Scoring CLI Commands"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: small

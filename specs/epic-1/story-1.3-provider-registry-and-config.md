@@ -2,7 +2,7 @@
 id: "1.3"
 epic: 1
 title: "ProviderRegistry and Provider Configuration"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: medium

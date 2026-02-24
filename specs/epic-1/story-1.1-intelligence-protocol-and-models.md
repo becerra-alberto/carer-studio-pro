@@ -2,7 +2,7 @@
 id: "1.1"
 epic: 1
 title: "IntelligenceProvider Protocol and Data Models"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: small

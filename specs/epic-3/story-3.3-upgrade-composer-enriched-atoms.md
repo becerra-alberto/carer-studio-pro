@@ -2,7 +2,7 @@
 id: "3.3"
 epic: 3
 title: "Upgrade Composer to Use Enriched Atoms with Raw Fallback"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: critical
 estimation: medium

@@ -2,7 +2,7 @@
 id: "1.4"
 epic: 1
 title: "Intelligence CLI Commands and Status API Endpoints"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

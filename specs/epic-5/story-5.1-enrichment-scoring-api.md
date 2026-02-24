@@ -2,7 +2,7 @@
 id: "5.1"
 epic: 5
 title: "Enrichment and Scoring API Endpoints"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

@@ -2,7 +2,7 @@
 id: "5.2"
 epic: 5
 title: "Enrichment API E2E Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium
