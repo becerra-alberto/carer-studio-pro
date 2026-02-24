@@ -43,6 +43,13 @@ pin-prompts = "pipeline.cli:pin_prompts_cli"
 build-embeddings = "pipeline.cli:build_embeddings_cli"
 status = "pipeline.cli:status_cli"
 update-status = "pipeline.cli:update_status_cli"
+insights = "pipeline.cli:insights_cli"
+search = "pipeline.cli:search_cli"
+atom-health = "pipeline.cli:atom_health_cli"
+add-atom = "pipeline.cli:add_atom_cli"
+edit-atom = "pipeline.cli:edit_atom_cli"
+retire-atom = "pipeline.cli:retire_atom_cli"
+diff-runs = "pipeline.cli:diff_runs_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]
