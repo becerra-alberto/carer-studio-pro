@@ -77,7 +77,6 @@ class Settings:
     )
 
     # Phase 4 — Speed & Intelligence
-    warm_index: bool = field(default_factory=lambda: _env_bool("CARER_WARM_INDEX", True))
     cache_enabled: bool = field(default_factory=lambda: _env_bool("CARER_CACHE_ENABLED", True))
 
     @property
