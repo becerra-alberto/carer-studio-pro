@@ -221,7 +221,7 @@ def _display_gate_b(
     for item in coverage:
         status = "COVERED" if item.covered else "MISSING"
         out.write(f"  [{status}] {item.must_have}\n")
-    out.write("\n[C]onfirm  [A]bort > ")
+    out.write("\n[Enter=Confirm]  [A]bort > ")
     if hasattr(out, "flush"):
         out.flush()
 

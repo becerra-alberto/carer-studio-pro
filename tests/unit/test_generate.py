@@ -1450,3 +1450,65 @@ def test_parallel_composition_both_fail(temp_db, tmp_path):
     ).fetchone()
     assert row[0] == "failed"
     assert "CompositionError" in row[1]
+
+
+# ---------------------------------------------------------------------------
+# Story 14.5: Enter = Confirm Default — Gate B tests
+# ---------------------------------------------------------------------------
+
+
+def test_gate_b_enter_confirms(temp_db):
+    """AC4: Empty input (Enter) at Gate B confirms selection and returns atoms."""
+    from pipeline.generate import RESUME_ATOM_COUNT, _gate_b
+
+    _insert_application(temp_db)
+    _insert_analysis(temp_db)
+    atom_ids = [f"atom-{i:03d}" for i in range(1, RESUME_ATOM_COUNT + 1)]
+    for aid in atom_ids:
+        _insert_atom(temp_db, aid)
+
+    # Create a run
+    run_id = str(uuid.uuid4())
+    temp_db.execute(
+        "INSERT INTO runs (run_id, application_id, started_at, pipeline_version, status) "
+        "VALUES (?, ?, ?, 'test', 'in_progress')",
+        (run_id, APP_ID, NOW),
+    )
+    temp_db.commit()
+
+    atoms = _make_scored_atoms(atom_ids)
+    coverage = []
+
+    selected, aborted = _gate_b(
+        temp_db,
+        run_id,
+        atoms,
+        coverage,
+        skip_hitl=False,
+        input_fn=io.StringIO("\n"),
+        output_fn=io.StringIO(),
+    )
+
+    assert not aborted
+    assert len(selected) == RESUME_ATOM_COUNT
+
+    sel_count = temp_db.execute(
+        "SELECT COUNT(*) FROM run_selections WHERE run_id=?", (run_id,)
+    ).fetchone()[0]
+    assert sel_count == RESUME_ATOM_COUNT
+
+
+def test_gate_b_prompt_text():
+    """AC4: Gate B prompt contains [Enter=Confirm] and not [C]onfirm."""
+    atoms = [
+        _make_scored_atom(f"atom-{i:03d}")
+        for i in range(1, RESUME_ATOM_COUNT + 1)
+    ]
+    coverage = []
+    out = io.StringIO()
+
+    _display_gate_b(atoms, coverage, out)
+
+    text = out.getvalue()
+    assert "[Enter=Confirm]" in text
+    assert "[C]onfirm" not in text

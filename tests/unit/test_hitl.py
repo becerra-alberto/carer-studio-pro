@@ -190,7 +190,7 @@ class TestHITLDisplaySectionOrder:
             "Top keywords:",
             "Rubric weights:",
             "Dealbreakers:",
-            "[C]onfirm",
+            "[Enter=Confirm]",
         ]
 
         prev_pos = -1
@@ -908,6 +908,43 @@ class TestGateCActions:
         assert result == "render"
         assert "Invalid" in text or "invalid" in text
 
+    def test_gate_c_enter_renders(self, db_conn):
+        """AC5: Empty input (Enter) at Gate C triggers render action."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        result, _ = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "\n")
+        assert result == "render"
+
+    def test_gate_c_enter_renders_with_lint_failure(self, db_conn):
+        """AC5: Empty input at Gate C with lint failure logs override and returns render."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result(
+            pass_=False, failures=["Keyword coverage below threshold"]
+        )
+
+        result, _ = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "\n")
+        assert result == "render"
+
+        row = db_conn.execute(
+            "SELECT hitl_overrides FROM runs WHERE run_id=?", (run["run_id"],)
+        ).fetchone()
+        overrides = json.loads(row[0])
+        assert "gate_c" in overrides
+        assert overrides["gate_c"]["action"] == "override_lint_failure"
+
+    def test_gate_c_prompt_text(self, db_conn):
+        """AC7: Gate C prompt contains [Enter=Render] and not [R]ender."""
+        app_id = _make_application(db_conn)
+        run = _make_run(db_conn, app_id)
+        lint = _make_lint_result()
+
+        _, text = _call_gate_c(db_conn, lint, _minimal_analysis(), [], run, "a\n")
+        assert "[Enter=Render]" in text
+        assert "[R]ender" not in text
+
     def test_io_injection_pattern(self, db_conn):
         """Custom input_fn and output_fn are used instead of stdin/stdout."""
         app_id = _make_application(db_conn)
@@ -1027,3 +1064,103 @@ class TestGateBActionsUnchanged:
             "SELECT COUNT(*) FROM run_selections WHERE run_id=?", (run_id,)
         ).fetchone()[0]
         assert sel_count == 0
+
+
+# ---------------------------------------------------------------------------
+# Story 14.5: Enter = Confirm Default — Gate A tests
+# ---------------------------------------------------------------------------
+
+
+class TestGateAEnterConfirm:
+    def test_gate_a_enter_confirms(self, db_conn):
+        """AC1: Empty input (Enter) at Gate A confirms the analysis."""
+        app_id = _make_application(db_conn)
+        analysis = _make_analysis(db_conn, app_id)
+        application = _make_app_dict(app_id)
+
+        result = display_analysis(
+            analysis,
+            application,
+            conn=db_conn,
+            input_fn=io.StringIO("\n"),
+            output_fn=io.StringIO(),
+        )
+
+        assert result == HITLResult.CONFIRMED
+        row = db_conn.execute(
+            "SELECT status FROM application_analysis WHERE application_id = ?",
+            (app_id,),
+        ).fetchone()
+        assert row[0] == "confirmed"
+
+    def test_gate_a_c_still_confirms(self, db_conn):
+        """AC2: Explicit 'c' input still confirms."""
+        app_id = _make_application(db_conn)
+        analysis = _make_analysis(db_conn, app_id)
+        application = _make_app_dict(app_id)
+
+        result = display_analysis(
+            analysis,
+            application,
+            conn=db_conn,
+            input_fn=io.StringIO("c\n"),
+            output_fn=io.StringIO(),
+        )
+
+        assert result == HITLResult.CONFIRMED
+
+    def test_gate_a_e_still_edits(self, db_conn):
+        """AC2: 'e' input still enters edit flow."""
+        app_id = _make_application(db_conn)
+        analysis = _make_analysis(db_conn, app_id)
+        application = _make_app_dict(app_id)
+
+        # 'e' enters edit, then EOF aborts (no field name)
+        output = io.StringIO()
+        result = display_analysis(
+            analysis,
+            application,
+            conn=db_conn,
+            input_fn=io.StringIO("e\n"),
+            output_fn=output,
+        )
+
+        # After 'e' triggers edit flow, EOF causes loop back then EOF → ABORTED
+        assert result == HITLResult.ABORTED
+        # Edit prompt should appear in output
+        assert "Edit field" in output.getvalue()
+
+    def test_gate_a_a_still_aborts(self, db_conn):
+        """AC2: 'a' input still aborts."""
+        app_id = _make_application(db_conn)
+        analysis = _make_analysis(db_conn, app_id)
+        application = _make_app_dict(app_id)
+
+        result = display_analysis(
+            analysis,
+            application,
+            conn=db_conn,
+            input_fn=io.StringIO("a\n"),
+            output_fn=io.StringIO(),
+        )
+
+        assert result == HITLResult.ABORTED
+
+    def test_gate_a_prompt_text(self, db_conn):
+        """AC3: Gate A prompt contains [Enter=Confirm] and not [C]onfirm."""
+        app_id = _make_application(db_conn)
+        analysis = _make_analysis(db_conn, app_id)
+        application = _make_app_dict(app_id)
+
+        output = io.StringIO()
+        display_analysis(
+            analysis,
+            application,
+            conn=db_conn,
+            input_fn=io.StringIO("c\n"),
+            output_fn=output,
+        )
+
+        text = output.getvalue()
+        assert "[Enter=Confirm]" in text
+        assert "[C]onfirm" not in text
