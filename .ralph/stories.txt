@@ -1,58 +1,41 @@
-# Source: tasks/prd-phase4-speed-intelligence.md
-# Generated: 2026-02-23T00:00:00Z
-# Stories: 13.1, 13.2, 13.3, 14.1, 14.2, 14.3, 14.4, 14.5, 14.6, 15.1, 15.2, 15.3, 15.4, 15.5, 15.6, 15.7, 16.1, 16.2, 16.3, 16.4, 16.5, 17.1, 17.2, 17.3, 17.4, 18.1, 18.2, 18.3, 18.4
+# Source: tasks/prd-phase45-intelligence-writing.md
+# Generated: 2026-02-24T12:00:00Z
+# Stories: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 3.4, 4.1, 4.2, 4.3, 4.4, 5.1, 5.2, 5.3
+# Deferred: HTTPAPIProvider, BrowserAutomationProvider, provider comparison benchmarks
 
-# Ralph Story Queue — Phase 4: Speed, Intelligence, Health & Feedback
+# Ralph Story Queue — Phase 4.5: Intelligence-Guided Career Writing
 # Format: ID | Title
 
-# [batch:1] — migrations & schema extensions (foundation, no code dependencies)
-13.1 | Expand applications.status CHECK + application_status_history Table
-13.2 | Atom Retirement Column + Retriever Exclusion
-13.3 | Content Hash Cache Table + Application Feedback Table + Config Settings
+# [batch:1] — Intelligence Provider protocol + first adapter (1.2 depends on 1.1 within batch)
+1.1 | IntelligenceProvider Protocol and Data Models
+1.2 | ClaudeSubprocessProvider Adapter
 
-# [batch:2a] — speed features + atom_ops foundation (max 4, file-isolated)
-# Files: generate.py, hybrid_retriever.py, hitl.py, atom_ops.py (new)
-14.1 | Parallel Resume + Cover Letter Composition
-14.4 | Warm Embedding Index — Session-Persistent Model Loading
-14.5 | Streamlined HITL Gate UX — Enter = Confirm Default
-16.2 | add-atom CLI — Manual Atom Capture
+# [batch:2] — Registry, config, enrichment models, writing principles (depends on batch 1)
+1.3 | ProviderRegistry and Provider Configuration
+2.1 | Enrichment Data Models and Database Migration
+2.3 | Career Writing Principles Reference Document
 
-# [batch:2b] — async/caching + atom health/retire (max 4, sequential within)
-# NOTE: 14.2 and 14.3 both modify cli.py analyze_jd() — run sequentially
-# Files: cli.py (analyze_jd args), llm.py, analyzer.py, atom_health.py (new), atom_ops.py
-14.2 | Async analyze_jd via subprocess.Popen
-14.3 | Content-Hash Caching for Analysis LLM Calls
-16.1 | Atom Health CLI Command
-16.4 | retire-atom CLI + Retriever Verification
+# [batch:3] — CLI/API, scorer, enricher, quality models, provider tests (depends on batch 2)
+1.4 | Intelligence CLI Commands and Status API Endpoints
+1.5 | Intelligence Provider Unit Tests
+2.2 | Atom Scorer Module and Prompt
+2.4 | Enricher Module with Adversarial Review
+4.1 | Quality Gate Data Models
 
-# [batch:2c] — dashboard/status/search/edit (max 4, each creates new module)
-# Files: dashboard.py (new), status.py (new), search.py (new), atom_ops.py (edit_atom)
-# NOTE: All 4 stories add to pyproject.toml [project.scripts] — append-only, auto-mergeable
-15.1 | Status Dashboard CLI Command
-15.2 | update-status CLI + Status History Tracking
-15.6 | Search/Filter CLI Command
-16.3 | edit-atom CLI — $EDITOR-based Editing
+# [batch:4] — Enrichment CLI, tests, v2 prompts, quality gate module (depends on batch 3)
+2.5 | Enrichment and Scoring CLI Commands
+2.6 | Atom Scorer and Enricher Unit Tests
+3.1 | Resume Composer v2 Prompt
+3.2 | Cover Letter Composer v2 Prompt
+4.2 | Quality Evaluator and Repair Module
 
-# [batch:2d] — analytics (2 stories, both modify dashboard.py — run sequentially)
-# Files: dashboard.py (company_history, atom_usage, archetype_analytics)
-15.3 | Company History + Atom Usage Analytics
-15.4 | Role Archetype + Seniority Analytics
+# [batch:5] — Composer upgrade, quality gate wiring, API endpoints, tests (depends on batch 4)
+3.3 | Upgrade Composer to Use Enriched Atoms with Raw Fallback
+3.4 | Composer v2 Unit Tests
+4.3 | Wire Quality Gate into Generation Pipeline
+4.4 | Quality Gate Unit Tests
+5.1 | Enrichment and Scoring API Endpoints
 
-# [batch:2e] — stories with intra-batch dependencies (max 4)
-# NOTE: 15.5 depends on 15.3 + 15.4; 15.7 depends on 16.1; 16.5 depends on 16.2 + 14.1
-15.5 | Lint Score Trends + insights CLI Command
-15.7 | Pre-Application Checklist Integrated into generate_assets()
-16.5 | Post-Run Atom Capture Prompt + Module K Tests
-14.6 | Module I Tests
-
-# [batch:3] — Module L (feedback loop, depends on Module J status tracking)
-17.1 | Application Outcome Recording + Feedback Capture
-17.2 | Low-Traction Pattern Detection in Insights
-17.3 | Cross-Run Diff for Real Applications
-17.4 | Module L Tests
-
-# [batch:4] — server endpoints, e2e tests, finalization
-18.1 | Server Endpoints for Module J
-18.2 | Server Endpoints for Module K
-18.3 | Playwright E2E Tests for Phase 4 Endpoints
-18.4 | CLAUDE.md Update + Phase Finalization
+# [batch:6] — E2E tests (depends on batch 5)
+5.2 | Enrichment API E2E Tests
+5.3 | Intelligence API E2E Tests
