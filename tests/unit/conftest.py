@@ -1,6 +1,7 @@
-"""Unit-level pytest fixtures for Module L (Quality Feedback Loop) tests.
+"""Unit-level pytest fixtures.
 
-Provides shared pre-seeded database fixtures for:
+Provides:
+- MockProvider: Reusable test double for IntelligenceProvider (Story 1.5)
 - feedback_db: DB with applications ready for feedback recording (Story 17.1)
 - traction_db: DB with applications and analyses seeded for traction analysis (Story 17.2)
 - diff_runs_db: DB with two runs seeded for cross-run diff (Story 17.3)
@@ -13,9 +14,60 @@ import sqlite3
 import uuid
 from pathlib import Path
 
+import time
+
 import pytest
 
 from pipeline.db.migrator import run_migrations
+
+
+# ---------------------------------------------------------------------------
+# MockProvider — reusable IntelligenceProvider test double (Story 1.5)
+# ---------------------------------------------------------------------------
+
+
+class MockProvider:
+    """Configurable test double that satisfies the IntelligenceProvider protocol.
+
+    Args:
+        response: Text returned by invoke(). Defaults to ``"mock_response"``.
+        healthy: Value returned by health_check(). Defaults to ``True``.
+        latency_ms: Simulated invoke latency in milliseconds. Defaults to ``0.0``.
+        fail_on_invoke: If True, invoke() raises LLMInvocationError.
+    """
+
+    def __init__(
+        self,
+        response: str = "mock_response",
+        healthy: bool = True,
+        latency_ms: float = 0.0,
+        fail_on_invoke: bool = False,
+    ) -> None:
+        self._response = response
+        self._healthy = healthy
+        self._latency_ms = latency_ms
+        self._fail_on_invoke = fail_on_invoke
+
+    @property
+    def provider_name(self) -> str:
+        return "mock"
+
+    def invoke(self, prompt: str, *, output_schema: dict | None = None) -> str:
+        if self._fail_on_invoke:
+            from pipeline.llm import LLMInvocationError
+            raise LLMInvocationError("MockProvider configured to fail")
+        if self._latency_ms > 0:
+            time.sleep(self._latency_ms / 1000.0)
+        return self._response
+
+    def health_check(self) -> bool:
+        return self._healthy
+
+
+@pytest.fixture()
+def mock_provider() -> MockProvider:
+    """Return a default MockProvider with healthy=True and response='mock_response'."""
+    return MockProvider()
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent.parent / "db" / "migrations"
 
