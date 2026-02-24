@@ -52,6 +52,8 @@ retire-atom = "pipeline.cli:retire_atom_cli"
 diff-runs = "pipeline.cli:diff_runs_cli"
 intelligence-status = "pipeline.cli:intelligence_status_cli"
 intelligence-test = "pipeline.cli:intelligence_test_cli"
+score-atoms = "pipeline.cli:score_atoms_cli"
+enrich-atoms = "pipeline.cli:enrich_atoms_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]
