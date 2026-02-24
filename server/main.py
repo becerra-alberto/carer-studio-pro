@@ -42,6 +42,8 @@ from server.models import (
     ApplicationSearchResponse,
     ApplicationSearchResult,
     AtomHealthResponse,
+    AtomScoreResponse,
+    BatchTriggerResponse,
     BuildEmbeddingsResponse,
     CaptureRequest,
     CaptureResponse,
@@ -50,6 +52,10 @@ from server.models import (
     CreateAtomResponse,
     DashboardResponse,
     EmbeddingsStatusResponse,
+    EnrichBatchRequest,
+    EnrichmentDetail,
+    EnrichmentResponse,
+    EnrichmentStatusResponse,
     IntelligenceProviderInfo,
     IntelligenceStageStatus,
     RegressionDiffFixture,
@@ -68,6 +74,7 @@ from server.models import (
     RunOutputs,
     RunSelectionItem,
     RunSummary,
+    ScoreBatchRequest,
     StatusResponse,
     TaskResponse,
     UpdateStatusRequest,
@@ -1173,6 +1180,256 @@ async def intelligence_providers() -> list[IntelligenceProviderInfo]:
         )
         for entry in _INTELLIGENCE_PROVIDER_CATALOG
     ]
+
+
+# ---------------------------------------------------------------------------
+# Story 5.1 — Enrichment and Scoring endpoints
+# ---------------------------------------------------------------------------
+
+
+def _run_enrich_atoms(task_id: str, force: bool) -> None:
+    """Execute enrich_atoms_batch in the background and update task status."""
+    from pipeline.enricher import enrich_atoms_batch
+    from pipeline.intelligence.protocol import IntelligenceStage
+    from pipeline.intelligence.registry import get_registry
+
+    conn = _get_db_connection()
+    try:
+        update_task_status(conn, task_id, "running")
+        provider = get_registry().get_provider(IntelligenceStage.ENRICHMENT)
+        results = enrich_atoms_batch(conn, provider=provider, force=force)
+        update_task_status(
+            conn,
+            task_id,
+            "completed",
+            {"enriched_count": len(results)},
+        )
+    except Exception as exc:
+        logger = logging.getLogger("server.enrich")
+        logger.exception("Background enrich_atoms_batch failed for task_id=%s", task_id)
+        try:
+            update_task_status(conn, task_id, "failed", {"error": str(exc)})
+        except Exception:
+            logger.exception("Failed to update task status to failed for task_id=%s", task_id)
+    finally:
+        conn.close()
+
+
+def _run_score_atoms(task_id: str) -> None:
+    """Execute score_atoms_batch in the background and update task status."""
+    from pipeline.atom_scorer import score_atoms_batch
+    from pipeline.intelligence.protocol import IntelligenceStage
+    from pipeline.intelligence.registry import get_registry
+
+    conn = _get_db_connection()
+    try:
+        update_task_status(conn, task_id, "running")
+        provider = get_registry().get_provider(IntelligenceStage.SCORING)
+        results = score_atoms_batch(conn, provider=provider)
+        update_task_status(
+            conn,
+            task_id,
+            "completed",
+            {"scored_count": len(results)},
+        )
+    except Exception as exc:
+        logger = logging.getLogger("server.score")
+        logger.exception("Background score_atoms_batch failed for task_id=%s", task_id)
+        try:
+            update_task_status(conn, task_id, "failed", {"error": str(exc)})
+        except Exception:
+            logger.exception("Failed to update task status to failed for task_id=%s", task_id)
+    finally:
+        conn.close()
+
+
+@app.get("/atoms/enrichment/status", response_model=EnrichmentStatusResponse)
+async def atoms_enrichment_status() -> EnrichmentStatusResponse:
+    """Aggregate enrichment dashboard: enriched, pending, and flagged atom counts."""
+    conn = _get_db_connection()
+    try:
+        # Enriched: atoms that have at least one enriched_atoms row
+        enriched_count: int = conn.execute(
+            """SELECT COUNT(DISTINCT atom_id) FROM enriched_atoms"""
+        ).fetchone()[0]
+
+        # Pending: accepted atoms with no enriched_atoms row
+        pending_count: int = conn.execute(
+            """SELECT COUNT(*)
+               FROM atoms a
+               WHERE a.review_status = 'accepted'
+                 AND NOT EXISTS (
+                     SELECT 1 FROM enriched_atoms ea WHERE ea.atom_id = a.atom_id
+                 )"""
+        ).fetchone()[0]
+
+        # Flagged: enriched atoms whose review_verdict is 'flagged'
+        flagged_count: int = conn.execute(
+            """SELECT COUNT(DISTINCT atom_id) FROM enriched_atoms WHERE review_verdict = 'flagged'"""
+        ).fetchone()[0]
+
+        # Provider breakdown: count enriched atoms by provider_name
+        provider_rows = conn.execute(
+            """SELECT provider_name, COUNT(DISTINCT atom_id)
+               FROM enriched_atoms
+               GROUP BY provider_name"""
+        ).fetchall()
+        by_provider: dict[str, int] = {row[0]: row[1] for row in provider_rows}
+
+        return EnrichmentStatusResponse(
+            enriched_count=enriched_count,
+            pending_count=pending_count,
+            flagged_count=flagged_count,
+            by_provider=by_provider,
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/atoms/{atom_id}/enrichment", response_model=EnrichmentResponse)
+async def atom_enrichment(atom_id: str) -> EnrichmentResponse:
+    """Return enrichment detail for a single atom. Returns 200 with enrichment=null if no enrichment exists."""
+    conn = _get_db_connection()
+    try:
+        atom_row = conn.execute(
+            "SELECT atom_id, text_canonical, review_status FROM atoms WHERE atom_id = ?",
+            (atom_id,),
+        ).fetchone()
+
+        if atom_row is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Atom not found: {atom_id}",
+            )
+
+        atom_id_db, text_canonical, review_status = atom_row
+
+        # Fetch the most recent enrichment row if it exists
+        enrichment_row = conn.execute(
+            """SELECT enrichment_id, enriched_text, enrichment_version,
+                      provider_name, model_id,
+                      score_technical_depth, score_commercial_relevance,
+                      score_seniority_signal, score_evidence_quality,
+                      score_clarity, score_overall,
+                      gap_labels, transformations_applied, support_flags,
+                      metric_placeholders, review_verdict, review_reasons,
+                      reviewer_provider, created_at, updated_at
+               FROM enriched_atoms
+               WHERE atom_id = ?
+               ORDER BY created_at DESC
+               LIMIT 1""",
+            (atom_id,),
+        ).fetchone()
+
+        enrichment: Optional[EnrichmentDetail] = None
+        if enrichment_row is not None:
+            enrichment = EnrichmentDetail(
+                enrichment_id=enrichment_row[0],
+                enriched_text=enrichment_row[1],
+                enrichment_version=enrichment_row[2],
+                provider_name=enrichment_row[3],
+                model_id=enrichment_row[4],
+                score_technical_depth=enrichment_row[5],
+                score_commercial_relevance=enrichment_row[6],
+                score_seniority_signal=enrichment_row[7],
+                score_evidence_quality=enrichment_row[8],
+                score_clarity=enrichment_row[9],
+                score_overall=enrichment_row[10],
+                gap_labels=json.loads(enrichment_row[11] or "[]"),
+                transformations_applied=json.loads(enrichment_row[12] or "[]"),
+                support_flags=json.loads(enrichment_row[13] or "[]"),
+                metric_placeholders=json.loads(enrichment_row[14] or "[]"),
+                review_verdict=enrichment_row[15],
+                review_reasons=json.loads(enrichment_row[16] or "[]"),
+                reviewer_provider=enrichment_row[17],
+                created_at=enrichment_row[18],
+                updated_at=enrichment_row[19],
+            )
+
+        return EnrichmentResponse(
+            atom_id=atom_id_db,
+            text_canonical=text_canonical,
+            review_status=review_status,
+            enrichment=enrichment,
+        )
+    finally:
+        conn.close()
+
+
+@app.get("/atoms/{atom_id}/scores", response_model=AtomScoreResponse)
+async def atom_scores(atom_id: str) -> AtomScoreResponse:
+    """Return the multi-dimensional score vector for a single atom. Returns 404 if no scores row exists."""
+    conn = _get_db_connection()
+    try:
+        score_row = conn.execute(
+            """SELECT score_id, atom_id, scorer_version, provider_name, model_id,
+                      technical_depth, commercial_relevance, seniority_signal,
+                      evidence_quality, clarity, overall,
+                      gap_labels, rationale, created_at
+               FROM atom_scores
+               WHERE atom_id = ?
+               ORDER BY created_at DESC
+               LIMIT 1""",
+            (atom_id,),
+        ).fetchone()
+
+        if score_row is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No scores found for atom: {atom_id}",
+            )
+
+        return AtomScoreResponse(
+            score_id=score_row[0],
+            atom_id=score_row[1],
+            scorer_version=score_row[2],
+            provider_name=score_row[3],
+            model_id=score_row[4],
+            technical_depth=score_row[5],
+            commercial_relevance=score_row[6],
+            seniority_signal=score_row[7],
+            evidence_quality=score_row[8],
+            clarity=score_row[9],
+            overall=score_row[10],
+            gap_labels=json.loads(score_row[11] or "[]"),
+            rationale=json.loads(score_row[12] or "{}"),
+            created_at=score_row[13],
+        )
+    finally:
+        conn.close()
+
+
+@app.post("/atoms/enrich", response_model=BatchTriggerResponse, status_code=202)
+async def atoms_enrich(
+    payload: EnrichBatchRequest,
+    background_tasks: BackgroundTasks,
+) -> BatchTriggerResponse:
+    """Trigger batch atom enrichment as a background task."""
+    params = {"force": payload.force}
+    conn = _get_db_connection()
+    try:
+        task_id = create_task(conn, "enrich_atoms", params)
+    finally:
+        conn.close()
+
+    background_tasks.add_task(_run_enrich_atoms, task_id, payload.force)
+    return BatchTriggerResponse(task_id=task_id)
+
+
+@app.post("/atoms/score", response_model=BatchTriggerResponse, status_code=202)
+async def atoms_score(
+    payload: ScoreBatchRequest,
+    background_tasks: BackgroundTasks,
+) -> BatchTriggerResponse:
+    """Trigger batch atom scoring as a background task."""
+    conn = _get_db_connection()
+    try:
+        task_id = create_task(conn, "score_atoms", {})
+    finally:
+        conn.close()
+
+    background_tasks.add_task(_run_score_atoms, task_id)
+    return BatchTriggerResponse(task_id=task_id)
 
 
 # ---------------------------------------------------------------------------

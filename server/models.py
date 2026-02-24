@@ -363,3 +363,89 @@ class IntelligenceProviderInfo(BaseModel):
 
     provider_type: str
     description: str
+
+
+# ── Story 5.1 — Enrichment and Scoring API models ───────────────────────────
+
+
+class EnrichmentDetail(BaseModel):
+    """Enrichment data for a single atom (nested inside EnrichmentResponse)."""
+
+    enrichment_id: str
+    enriched_text: str
+    enrichment_version: str
+    provider_name: str
+    model_id: str
+    score_technical_depth: float
+    score_commercial_relevance: float
+    score_seniority_signal: float
+    score_evidence_quality: float
+    score_clarity: float
+    score_overall: float
+    gap_labels: list[str] = []
+    transformations_applied: list[str] = []
+    support_flags: list[str] = []
+    metric_placeholders: list[str] = []
+    review_verdict: str
+    review_reasons: list[str] = []
+    reviewer_provider: Optional[str] = None
+    created_at: str
+    updated_at: str
+
+
+class EnrichmentResponse(BaseModel):
+    """Response from GET /atoms/{atom_id}/enrichment."""
+
+    atom_id: str
+    text_canonical: str
+    review_status: str
+    enrichment: Optional[EnrichmentDetail] = None
+
+
+class AtomScoreResponse(BaseModel):
+    """Response from GET /atoms/{atom_id}/scores."""
+
+    atom_id: str
+    score_id: str
+    scorer_version: str
+    provider_name: str
+    model_id: str
+    technical_depth: float
+    commercial_relevance: float
+    seniority_signal: float
+    evidence_quality: float
+    clarity: float
+    overall: float
+    gap_labels: list[str] = []
+    rationale: dict[str, Any] = {}
+    created_at: str
+
+
+class EnrichmentStatusResponse(BaseModel):
+    """Response from GET /atoms/enrichment/status."""
+
+    enriched_count: int
+    pending_count: int
+    flagged_count: int
+    by_provider: dict[str, int] = {}
+
+
+class EnrichBatchRequest(BaseModel):
+    """Request body for POST /atoms/enrich."""
+
+    force: bool = False
+    provider: Optional[str] = Field(default=None, min_length=1)
+    model: Optional[str] = Field(default=None, min_length=1)
+
+
+class ScoreBatchRequest(BaseModel):
+    """Request body for POST /atoms/score."""
+
+    provider: Optional[str] = Field(default=None, min_length=1)
+    model: Optional[str] = Field(default=None, min_length=1)
+
+
+class BatchTriggerResponse(BaseModel):
+    """Response from POST /atoms/enrich and POST /atoms/score."""
+
+    task_id: str
