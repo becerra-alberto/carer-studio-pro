@@ -453,7 +453,10 @@ class TestExpandCandidates:
 
     def test_semantic_candidates_excludes_retired(self, temp_db):
         """AC5: Retired atoms are excluded from _semantic_candidates results."""
-        from pipeline.hybrid_retriever import _semantic_candidates
+        from pipeline.hybrid_retriever import _semantic_candidates, _warm_index
+
+        # Reset warm index to force cold DB path for this test
+        _warm_index._initialized = False
 
         query_vec = _random_unit_vector(384, seed=42)
 

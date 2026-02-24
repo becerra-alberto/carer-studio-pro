@@ -17,7 +17,7 @@ from typing import Optional
 # Merged from both HEAD (broader set) and story-15.2 (structured list form).
 VALID_TRANSITIONS: dict[str, list[str]] = {
     "captured": ["drafted", "applied", "rejected"],
-    "drafted": ["captured", "applied", "rejected"],
+    "drafted": ["applied", "rejected"],
     "applied": ["interviewing", "rejected", "offer"],
     "interviewing": ["offer", "rejected"],
     "rejected": [],

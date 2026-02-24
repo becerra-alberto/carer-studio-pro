@@ -54,7 +54,7 @@ def _make_application(
                application_id, source, source_url, captured_at,
                company, job_title, description, status
            ) VALUES (?, 'linkedin', 'https://linkedin.com/jobs/1', '2026-02-22T10:00:00Z',
-                     ?, ?, ?, 'new')""",
+                     ?, ?, ?, 'captured')""",
         (aid, company, job_title, description),
     )
     conn.commit()

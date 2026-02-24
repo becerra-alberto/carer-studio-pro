@@ -1407,7 +1407,7 @@ def _record_status_update(
             "INSERT INTO application_status_history "
             "(application_id, old_status, new_status, changed_at, changed_by, note) "
             "VALUES (?, ?, ?, ?, ?, ?)",
-            (application_id, old_status, new_status, now, "user", note),
+            (application_id, old_status, new_status, now, "user", note or ""),
         )
         if feedback is not None:
             feedback_id = str(uuid.uuid4())

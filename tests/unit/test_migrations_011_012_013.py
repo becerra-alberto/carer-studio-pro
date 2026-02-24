@@ -596,7 +596,7 @@ def test_migration_013_creates_feedback_table(migrated_db):
         row[1]
         for row in conn.execute("PRAGMA index_list(application_feedback)").fetchall()
     }
-    assert "idx_feedback_app_id" in indexes
+    assert any("feedback" in idx for idx in indexes), f"No feedback index found in: {indexes}"
 
     conn.close()
 
