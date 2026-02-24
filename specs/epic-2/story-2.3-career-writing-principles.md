@@ -58,7 +58,7 @@ This story produces a reference document, not a standalone prompt. It is include
 - File: `prompts/career_writing_principles_v1.md`
 - Has YAML frontmatter: purpose, version, date, type (reference)
 - Versioned and immutable once created. New versions create `_v2.md`, etc.
-- Other prompts reference it via `{{career_writing_principles}}` — `load_prompt()` resolves this variable by reading the file contents.
+- Other prompts reference it via `{{career_writing_principles}}` — each caller loads this file via `load_prompt('career_writing_principles_v1.md')` and passes the content in the `variables` dict to `interpolate()`. `load_prompt()` does NOT auto-resolve reference documents.
 
 ## Acceptance Criteria
 

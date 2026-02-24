@@ -6,7 +6,7 @@ status: pending
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: medium
 estimation: small
-depends_on: ["1.4"]
+depends_on: ["1.4", "5.2"]
 ---
 
 # Story 5.3 — Intelligence API E2E Tests
@@ -42,7 +42,7 @@ These endpoints are config-driven, not data-driven. They read from the intellige
 ### AC3: Providers list returns available providers
 - **Given** the FastAPI server is running
 - **When** the test calls `GET /intelligence/providers`
-- **Then** the response status is 200 and the body contains a list of provider objects, each with at minimum `name` (string) and `capabilities` (list of strings)
+- **Then** the response status is 200 and the body contains a list of provider objects, each with at minimum `provider_type` (string) and `description` (string) — matching the schema defined in Story 1.4 AC7
 
 ### AC4: Providers list is non-empty
 - **Given** the server is running with at least the default provider configured
@@ -63,11 +63,10 @@ All tests below are implemented in `tests/e2e/test_intelligence_api.py`:
 2. `test_intelligence_status_schema` — GET /intelligence/status, validate each stage entry has required fields (stage, provider, model, healthy)
 3. `test_intelligence_providers_returns_200` — GET /intelligence/providers, assert 200
 4. `test_intelligence_providers_non_empty` — GET /intelligence/providers, assert list length >= 1
-5. `test_intelligence_providers_schema` — GET /intelligence/providers, validate each provider entry has required fields (name, capabilities)
+5. `test_intelligence_providers_schema` — GET /intelligence/providers, validate each provider entry has required fields (provider_type, description)
 
 ### Mocking Strategy
-- If `GET /intelligence/status` health checks invoke `claude --version` or similar, mock the subprocess to return a canned version string. Check the implementation from Story 1.4 to determine if this is needed.
-- If health is purely config-based, no mocking is required.
+- `GET /intelligence/status` runs live health checks which invoke `claude --version` via subprocess (see Story 1.2 AC6). In e2e tests, the server is a separate subprocess — patching `subprocess.run` in the test process has no effect on the server. Use the same `CARER_TEST_MODE=1` env-var-based MockProvider mechanism established in Story 5.2 to ensure the server registers a MockProvider whose `health_check()` returns `True` without calling any subprocess.
 - No database fixtures needed for either endpoint.
 
 ## Files to Create/Modify

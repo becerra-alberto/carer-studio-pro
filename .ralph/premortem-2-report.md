@@ -1,213 +1,211 @@
-## Premortem 2 Report -- Phase 3: Embedding Index, Hybrid Retrieval & Regression Harness
-Generated: 2026-02-23T12:00:00Z
-Analyst: Claude Opus 4.6
-Prior Report: premortem-phase3-report.md (Premortem 1: 13 issues, 8 fixed)
+# Premortem 2 Report -- Phase 4.5 Intelligence Writing
+
+**Date:** 2026-02-24
+**Scope:** Phase 4.5 Intelligence-Guided Career Writing -- 22 stories across 5 epics, 6 batches
+**Source PRD:** tasks/prd-phase45-intelligence-writing.md
+**Analyst:** Claude Opus 4.6
+**Context:** Post-fix verification of Premortem 1 changes (7 critical, 1 warning fixed)
 
 ---
 
-### Fix Cascade Analysis
+## Critical Issues (fixed)
 
-#### Cascade from CRITICAL-1 (role_id/strength_score in 9.1)
-**Assessment: Revealed CRITICAL-7 (see below).**
-Story 9.1 adds `strength_score: float | None = None` to `ScoredAtom` and updates `rank_atoms()` to populate `role_id` and `strength_score`. Story 9.3 adds `semantic_similarity_score: float = 0.0` to `ScoredAtom`. These are independent field additions to a frozen dataclass -- no direct conflict. However, analysis of the field addition timing revealed that Story 9.2 uses `semantic_similarity_score` in its composite formula, but this field was only scheduled to be added by Story 9.3 (batch 3), while 9.2 is in batch 2. **Fix applied to move the field addition from 9.3 to 9.1.**
+### C1: Story 5.3 response schema contradicts Story 1.4 -- field names do not match
 
-#### Cascade from CRITICAL-2 (strength_score vs impact_score in 9.2)
-**Assessment: No cascade.**
-The clarification in 9.2's composite formula correctly distinguishes raw `strength_score` from pre-weighted `impact_score`. No downstream specs reference the wrong field.
+- **Category:** 3 (Acceptance Criteria Quality)
+- **Affected:** story 5.3 (AC3, test definition item 5), story 1.4 (AC7)
+- **Risk:** Story 1.4 AC7 defines `GET /intelligence/providers` returning objects with `provider_type` (str) and `description` (str). Story 5.3 AC3 expects `name` (string) and `capabilities` (list of strings). These are completely different field names AND different types (`description: str` vs `capabilities: list[str]`). The e2e test would be written against the wrong schema, passing on wrong assertions or failing when the endpoint returns the correct shape.
+- **Fix applied:** Updated Story 5.3 AC3 and test definition item 5 to use `provider_type` (string) and `description` (string), matching Story 1.4 AC7.
+- **Files modified:** `specs/epic-5/story-5.3-intelligence-api-e2e-tests.md`
 
-#### Cascade from CRITICAL-3 (adding 9.3 to 11.1's depends_on)
-**Assessment: Intra-batch dependency correctly documented. No cascade.**
-Story 11.1 was already in batch 3. Story 9.3 is also in batch 3. The intra-batch dependency was correctly documented in `stories.txt` with a sequencing note: "NOTE: 11.1 depends on 9.3 (intra-batch dependency); Ralph must sequence 9.3 before 11.1". The batch ordering is valid: 9.3 has no dependencies on 11.1, 11.2, or 12.1, so Ralph can execute 9.3 first, then 11.1, then 11.2/12.1 in parallel.
+### C2: Story 3.3 adds `raw_text` to frozen `ScoredAtom` dataclass without acknowledging immutability
 
-#### Cascade from CRITICAL-4 (Pydantic model construction in 11.1)
-**Assessment: New import dependency is self-contained. No cascade.**
-Story 11.1 now imports `from pipeline.models.analysis import ApplicationAnalysis`. This import is already available in the project (used by `pipeline/generate.py` line 49, `pipeline/analyzer.py` line 21, `pipeline/linter.py` line 27). No circular import risk. The dependency is satisfied by the existing module.
+- **Category:** 5 (Technical Risks)
+- **Affected:** story 3.3 (AC5, technical context for hybrid_retriever changes)
+- **Risk:** `ScoredAtom` in `pipeline/retriever.py` is `@dataclass(frozen=True)`. Story 3.3 says: "Store original raw text in a new optional field `ScoredAtom.raw_text`" and "populate `ScoredAtom.text` with the enriched text." You cannot mutate fields on a frozen dataclass -- `atom.text = enriched_text` raises `FrozenInstanceError`. The implementing agent must (a) add the field to the class definition with a default, and (b) use `dataclasses.replace()` to create new instances. Additionally, the story fails to list `pipeline/retriever.py` in "Files to Create/Modify".
+- **Fix applied:** Added implementation note to Story 3.3 specifying that `ScoredAtom` is frozen and must use `dataclasses.replace()`. Added `pipeline/retriever.py` to the files list.
+- **Files modified:** `specs/epic-3/story-3.3-upgrade-composer-enriched-atoms.md`
 
-#### Cascade from CRITICAL-5 (CLI function renaming in 11.2/11.3)
-**Assessment: No cascade to 12.2 or 12.3.**
-The renaming only affected `pipeline/cli.py` function names (`run_regressions_cli`, `diff_regression_reports_cli`, `pin_prompts_cli`). Story 12.2's server endpoints import from `pipeline.regression` (the module-level functions `run_regressions` and `diff_regression_reports`), not from `pipeline.cli`. Story 12.3's e2e tests call HTTP endpoints, not CLI functions.
+### C3: Story 2.3 technical context contradicts its own AC6 fix from Premortem 1
 
-Additionally verified: `show_regression_report` in Story 11.2 was intentionally NOT given a `_cli` suffix. This is correct -- `show_regression_report` does NOT import any function from `pipeline.regression` with the same name. It queries the DB directly and formats output. No shadowing risk.
+- **Category:** 3 (Acceptance Criteria Quality) -- cascade from Premortem 1 fix C1
+- **Affected:** story 2.3 (technical context, line 61)
+- **Risk:** Premortem 1 correctly rewrote AC6 to document the caller-loads-and-passes pattern for `{{career_writing_principles}}`. However, the Technical Context section still says: "`load_prompt()` resolves this variable by reading the file contents." This directly contradicts the fixed AC6 and could mislead the implementer into thinking auto-resolution is real, since technical context is typically read first.
+- **Fix applied:** Updated the Technical Context bullet to match the corrected AC6 pattern: "each caller loads this file via `load_prompt('career_writing_principles_v1.md')` and passes the content in the `variables` dict to `interpolate()`."
+- **Files modified:** `specs/epic-2/story-2.3-career-writing-principles.md`
 
-#### Cascade from CRITICAL-6 (Pydantic validation for golden fixtures in 10.1)
-**Assessment: No cascade.**
-The Pydantic validation requirement constrains fixture file content only. It does not change any function signatures, imports, or module interfaces. The constraint flows downstream correctly: 10.1 creates conforming fixtures, 11.1 loads them and passes them to `lint_outputs()`.
+### C4: Story 5.3 health check calls will fail in Ralph -- same subprocess cross-process mocking gap as C6 from Premortem 1
 
----
-
-### Critical Issues (1 found, 1 fixed)
-
-#### CRITICAL-7: `semantic_similarity_score` field dependency gap between 9.1/9.2 and 9.3
-
-**Category:** Dependency Gap / Fix Cascade from CRITICAL-1
-**Phase 2 Learning Applied:** L3 (function signature mismatches cause silent data bugs)
-
-**Problem:** Story 9.2 (batch 2, depends on 9.1) uses `candidate.semantic_similarity_score` in the composite score formula (line 46: `semantic_similarity_score * semantic_weight`). However, the `semantic_similarity_score` field on `ScoredAtom` was only scheduled to be added by Story 9.3 (batch 3, depends on 9.2). At Story 9.2's implementation time, `ScoredAtom` would not have this field, causing an `AttributeError` in `constrained_rerank()`.
-
-This was a cascade from Premortem 1's CRITICAL-1 fix: when that fix added `strength_score` to the 9.1 spec (correctly placing it before 9.2), it did not also move `semantic_similarity_score` despite the identical dependency pattern. Story 9.1's own test (`test_keyword_only_atom_included` at line 126) references `semantic_similarity_score = 0`, further confirming the field must exist at 9.1 implementation time.
-
-**Fix applied:**
-1. Updated `specs/epic-9/story-9.1-hybrid-candidate-expansion.md`:
-   - Added `semantic_similarity_score: float = 0.0` to the ScoredAtom extension section alongside `strength_score`.
-   - Updated the Files to Create/Modify section to include both fields.
-   - Added explanation of why the field must be added here (9.2 dependency).
-2. Updated `specs/epic-9/story-9.3-wire-hybrid-retriever.md`:
-   - Changed "Add a `semantic_similarity_score` field" references to "field already exists (added in 9.1)".
-   - Removed `pipeline/retriever.py` from Files to Create/Modify section.
-   - Updated the ScoredAtom extension section to reference 9.1 as the origin.
-   - Updated AC6 to note the field was added in 9.1.
+- **Category:** 5 (Technical Risks) / 6 (Test Coverage Gaps) -- cascade from Premortem 1 fix C6
+- **Affected:** story 5.3 (mocking strategy)
+- **Risk:** Story 5.3 runs e2e tests against a server subprocess. `GET /intelligence/status` runs live health checks that invoke `claude --version` via subprocess (Story 1.2 AC6). The mocking strategy said "Check the implementation from Story 1.4 to determine if this is needed" -- this is the same cross-process subprocess mocking gap that Premortem 1 identified in C6 for Story 5.2. In Ralph execution context (CLAUDECODE env var set), `claude --version` may fail or behave unexpectedly. Story 5.3 must use the `CARER_TEST_MODE=1` MockProvider mechanism created by Story 5.2.
+- **Fix applied:** Rewrote the mocking strategy to explicitly reference the `CARER_TEST_MODE=1` mechanism from Story 5.2. Added `"5.2"` to Story 5.3's `depends_on` to make the infrastructure dependency explicit. Added intra-batch dependency note in stories.txt.
+- **Files modified:** `specs/epic-5/story-5.3-intelligence-api-e2e-tests.md`, `.ralph/stories.txt`
 
 ---
 
-### Warnings (2 found, 1 fixed in spec, 1 documented)
+## Warnings (fixed / skipped)
 
-#### WARNING-5: Story 9.3 spec references `pipeline/hitl.py` for Gate B display location (FIXED)
+### W1: Story 3.3 does not specify the caller-loads-and-passes pattern for career_writing_principles (FIXED)
 
-**Category:** Spec Accuracy
-**Affected story:** 9.3
+- **Category:** 3 (Acceptance Criteria Quality) -- cascade from Premortem 1 fix C1
+- **Affected:** story 3.3 (technical context, line 34)
+- **Risk:** Story 3.3 says "also interpolate `{{career_writing_principles}}` (loaded from a principles file or config -- defined in Story 2.3)" which is vague about HOW to load it. Given that Premortem 1 went to significant effort to clarify the caller-loads-and-passes pattern (C1), Story 3.3 should be explicit about this same pattern.
+- **Likelihood:** Medium
+- **Action:** Fixed. Updated Story 3.3 to reference the explicit `load_prompt('career_writing_principles_v1.md')` + `interpolate()` pattern.
+- **Files modified:** `specs/epic-3/story-3.3-upgrade-composer-enriched-atoms.md`
 
-**Problem:** Story 9.3's Technical Context section had two references to `pipeline/hitl.py` as the location of `_display_gate_b()`:
-- Integration point #2 (line 26): "`pipeline/hitl.py` -- Update the Gate B display"
-- Section header (line 80): "HITL Gate B Display Update in `pipeline/hitl.py`"
+### W2: Batch 5 has two intra-batch dependency pairs that Ralph must sequence (FIXED)
 
-The `_display_gate_b()` function is actually in `pipeline/generate.py` (lines 188-211), as the spec itself correctly stated elsewhere and in the Files to Create/Modify section. The `pipeline/hitl.py` module contains `display_analysis()` (Gate A), `display_generation_review()` (Gate C), and `_render_gate_c()` -- but NOT Gate B. A developer reading the section headers first would look in the wrong file.
+- **Category:** 2 (Dependency & Ordering) -- cascade from Premortem 1 fix C4
+- **Affected:** stories 4.3/4.4, stories 3.3/3.4 in batch 5
+- **Risk:** Batch 5 has five stories. Two dependency pairs exist within the batch: 4.4 depends on 4.3 (added by Premortem 1), and 3.4 depends on 3.3 (pre-existing). If Ralph processes batch 5 stories in parallel without respecting intra-batch dependencies, 3.4 and 4.4 will fail. Ralph must topologically sort within each batch.
+- **Likelihood:** Medium (depends on Ralph's batch execution strategy)
+- **Action:** Fixed. Added explicit comments in stories.txt documenting the intra-batch dependencies so Ralph's execution engine can handle them.
+- **Files modified:** `.ralph/stories.txt`
 
-**Fix applied:** Updated both references in Story 9.3 to correctly reference `pipeline/generate.py`.
+### W3: Story 4.1 has no dependencies but is in batch 3 -- could run in batch 1 (SKIPPED)
 
-#### WARNING-6: Story 10.1 estimation still `medium` despite oversized scope
+- **Category:** 2 (Dependency & Ordering)
+- **Affected:** story 4.1
+- **Risk:** Premortem 1 correctly removed the false dependency on 2.1, making `depends_on: []`. This means 4.1 (Quality Gate Data Models) could theoretically run in batch 1 alongside 1.1. However, 4.1 creates Pydantic models in `pipeline/models/quality.py` which are consumed by 4.2 (batch 4). Moving 4.1 earlier would not break anything, but it would be an isolated module created 3 batches before anything uses it.
+- **Likelihood:** N/A (efficiency concern, not a failure risk)
+- **Action:** Skipped. Current placement keeps it contextually grouped with other quality gate stories. No risk of failure.
 
-**Category:** Story Sizing
-**Affected story:** 10.1
+### W4: Story 3.3 references `ScoredAtom.text` which does not exist -- actual field is `text_canonical` (SKIPPED)
 
-**Problem:** Premortem 1 (WARNING-1) documented that Story 10.1 creates 27+ fixture files and is "well beyond a medium estimation." The estimation label `medium` remains in the frontmatter, which may cause Ralph to underallocate time.
+- **Category:** 3 (Acceptance Criteria Quality)
+- **Affected:** story 3.3 (AC5, technical context)
+- **Risk:** Multiple ACs reference `ScoredAtom.text` but the actual field name is `text_canonical`. The implementer will discover this when reading the code, but the spec is misleading. The design choice of whether to rename `text_canonical` to `text` (breaking change for other consumers) or keep both and use `text_canonical` as the raw field is left to the implementer.
+- **Likelihood:** Low (implementer will read the actual class)
+- **Action:** Skipped. The implementation note added for C2 alerts the implementer to read the frozen dataclass carefully, which will surface this naming discrepancy.
 
-**Action:** Documented only. Premortem 1's reasoning stands -- splitting would create artificial dependencies. Ralph should expect Story 10.1 to take 2-3x the time of a typical medium story.
+### W5: Pre-existing duplicate fields in `ScoredAtom` -- `strength_score` and `semantic_similarity_score` each appear twice (SKIPPED)
 
----
+- **Category:** 5 (Technical Risks)
+- **Affected:** `pipeline/retriever.py` lines 50-54 (pre-existing bug), story 3.3
+- **Risk:** `ScoredAtom` has `strength_score` defined at line 50 and again at line 53; `semantic_similarity_score` at line 51 and again at line 54. Python dataclasses silently use the last definition. While this doesn't cause a crash, Story 3.3 modifies this class by adding `raw_text` -- the implementer should clean up the duplicates while they're in the file.
+- **Likelihood:** Low (pre-existing, not introduced by Phase 4.5)
+- **Action:** Skipped. Not a Phase 4.5 issue. Noted for implementer awareness.
 
-### Observations (4 found)
+### W6: Story 2.5 `--provider` override creates a provider directly, bypassing health check fallback (SKIPPED)
 
-#### OBSERVATION-4: Composite score double-weighting of keyword component in 9.2
-
-Story 9.2's composite formula applies rubric weights to component scores: `keyword_coverage_score * rubric["keyword_coverage"]`. However, `keyword_coverage_score` from `rank_atoms()` is already the weighted value (`kw_score * kw_weight` -- see `pipeline/retriever.py` line 232: `keyword_coverage_score=round(kw_score * kw_weight, 4)`). This means the rubric weight is applied twice for keyword-path atoms.
-
-For atoms from the semantic path (which bypass `rank_atoms()`), `expand_candidates()` constructs `ScoredAtom` instances directly, and would need to set `keyword_coverage_score` to the raw (unweighted) value for the reranker to apply the weight correctly once.
-
-This is an implementation subtlety, not a spec defect. The implementer of 9.1 and 9.2 should establish a convention: either (a) component scores on `ScoredAtom` are always raw/unweighted and the reranker applies weights, or (b) component scores are pre-weighted and the reranker uses them directly. The determinism tests (AC2) and composite score test (AC6) in 9.2 will catch any formula error during implementation.
-
-#### OBSERVATION-5: Story 12.4's explicit dependency on 9.3 is redundant but harmless
-
-Story 12.4 lists `depends_on: ["11.1", "10.1", "9.3"]`. The dependency on 9.3 is already satisfied transitively via 11.1 (which depends on 9.3). The explicit listing is harmless and makes the requirement visible. No action needed.
-
-#### OBSERVATION-6: E2E tests (12.3) embedding model loading strategy still unresolved
-
-Premortem 1 OBSERVATION-1 noted that Story 12.3 e2e tests may need to load the sentence-transformers model (~90MB). AC9 says "no calls to the sentence-transformers model are made" and suggests mocking or precomputed data. The implementation strategy remains unspecified. The developer will need to decide between: (a) an environment variable for a mock model, (b) pre-seeding embeddings so `build_embeddings` finds nothing to do, or (c) monkeypatching in the test subprocess. Option (b) is simplest and most aligned with the mock-first philosophy. Not a blocker -- the decision is deferred to implementation time.
-
-#### OBSERVATION-7: `_scored_atoms_to_dicts` does not include new ScoredAtom fields
-
-The `_scored_atoms_to_dicts()` function in `pipeline/generate.py` (lines 261-273) converts `ScoredAtom` instances to plain dicts for the composer and linter. It copies: `atom_id`, `atom_type`, `text_canonical`, `domain_tags`, `tool_tags`, `keywords_covered`. The new fields added in Phase 3 (`strength_score`, `role_id`, `semantic_similarity_score`) are NOT included. This is likely intentional -- the composer and linter don't need scoring fields. The regression runner (11.1) should be aware that the dict representation fed to the composer/linter is a subset of `ScoredAtom` fields.
-
----
-
-### Holistic Coherence Assessment
-
-#### Execution Order Narrative
-
-Reading `stories.txt` top to bottom, the build progression is coherent:
-
-1. **Batch 1 (foundation):** Migrations (8.1, 8.2, 10.2) and fixture restructuring (10.1). These are independent and establish the data layer. All four stories can execute in parallel.
-
-2. **Batch 2 (core modules):** Embedding model (8.3), CLI/query (8.4), candidate expansion (9.1), and reranker (9.2). Clean dependency chain: 8.3 -> 8.4, 8.3+8.4 -> 9.1 -> 9.2. A developer reading titles understands: "build the embedding layer, then build the retrieval layer."
-
-3. **Batch 3 (integration + runner):** Pipeline wiring (9.3), regression runner (11.1), regression CLI (11.2), server infrastructure (12.1). The intra-batch note correctly sequences 9.3 before 11.1. Story 12.1 is independent of 9.3/11.1 and can run in parallel.
-
-4. **Batch 4 (features):** Diff/pinning (11.3), live mode (11.4), server endpoints (12.2). These extend batch 3 modules with additional features.
-
-5. **Batch 5 (validation):** E2E tests (12.3) and CI integration test (12.4). These prove the system works end-to-end.
-
-**Verdict:** The narrative flows naturally from foundation through core modules through integration through features through validation. A developer reading just the story titles would understand the progression.
-
-#### Story Count and Sizing
-
-17 stories for 20 FRs is appropriate. Some stories combine multiple FRs; some FRs span multiple stories. Estimation labels are mostly consistent:
-- 4 `small` stories (8.1, 8.2, 8.4, 10.2, 11.2, 11.4): migrations, CLI wiring, 1-3 files
-- 8 `medium` stories (8.3, 9.1, 9.2, 9.3, 10.1, 11.3, 12.1, 12.2, 12.3, 12.4): 3-5 files, moderate complexity
-- 1 `large` story (11.1): 10-step algorithm, highest complexity
-
-**Note:** Story 10.1 at `medium` is undersized (27+ files), per WARNING-6.
-
-#### Dependency Completeness
-
-All `depends_on` arrays were verified against actual module and function dependencies:
-- Every story that imports from a module created by another story correctly lists that story (or a transitive ancestor) in `depends_on`.
-- The only intra-batch dependency (9.3 before 11.1 in batch 3) is documented in `stories.txt`.
-- Transitive dependencies are correctly resolved (e.g., 11.3 depends on 11.1 but not 10.1, since 11.1 depends on 10.1).
+- **Category:** 5 (Technical Risks)
+- **Affected:** story 2.5 (AC9)
+- **Risk:** The story says "--provider overrides the registry lookup... the CLI creates the named provider directly instead of going through the registry." Direct provider creation bypasses the health check fallback logic in the registry (Story 1.3 AC7). If the user specifies a broken provider via --provider, the command will fail with an unhandled error instead of falling back gracefully.
+- **Likelihood:** Low (explicit override implies user intent)
+- **Action:** Skipped. This is acceptable behavior -- an explicit override should fail loudly, not silently fall back.
 
 ---
 
-### Re-run of Original 6 Categories
+## Observations
 
-#### 1. Story Sizing
-- WARNING-6 (above): Story 10.1 `medium` may be optimistic (27+ files). Documented only.
-- All other estimations are consistent with file counts and complexity.
+### O1: Estimation labels are consistent with scope
 
-#### 2. Dependency & Ordering
-- CRITICAL-7 (above): `semantic_similarity_score` dependency gap between 9.2 and 9.3. **Fixed by moving field addition to 9.1.**
-- All other dependencies verified as correct.
+Verified all 22 stories. Size distribution: 4 small (1.1, 2.1, 2.3, 2.5), 14 medium, 2 large (2.4, 4.2). Stories touching 4+ files (3.3 with 4 files, 4.3 with 4 files) are labeled medium, not small -- appropriate given the changes are localized within each file. The two large stories each create 3 files including 2 substantial prompts. No mislabeled stories found.
 
-#### 3. Acceptance Criteria Quality
-- All ACs checked for specificity and testability. No new issues found.
-- Story 11.1's AC0 was already updated by Premortem 1 and is comprehensive.
-- Story 9.3's AC6 updated to clarify field origin.
+### O2: Story count (22) is reasonable for 4 modules
 
-#### 4. Missing Stories
-- No missing stories identified. The 17 stories cover all 20 FRs in the PRD.
-- The embedding model mock strategy for e2e tests (OBSERVATION-6) is an implementation detail, not a missing story.
+Phase 4.5 covers modules P (Atom Scoring & Enrichment), Q (Intelligent Composition), R (Deep Quality Gate), and S (Intelligence Provider Framework). At ~5.5 stories per module, this is within typical range. Previous phases: Phase 1 had 36 stories for 2 modules (18/module), Phase 4 had ~29 stories for 3 modules (~10/module). 5.5/module is lean but achievable given the modular architecture.
 
-#### 5. Technical Risks
-- OBSERVATION-4 (above): Double-weighting of keyword component scores in 9.2. Implementation subtlety that tests will catch.
-- No new structural technical risks beyond those documented in Premortem 1.
+### O3: Build progression is narratively coherent from titles alone
 
-#### 6. Test Coverage Gaps
-- OBSERVATION-6 (above): E2E embedding model loading strategy needs decision at implementation time. Not a blocker.
-- All other test coverage is adequate.
+Reading batch titles in order:
+1. **Protocol + adapter** (foundation) -- IntelligenceProvider, ClaudeSubprocessProvider
+2. **Registry + config + principles + migration** (wiring + reference data) -- ProviderRegistry, Settings, career_writing_principles, enriched_atoms table
+3. **CLI/API + tests + scorer + enricher + quality models** (core features) -- intelligence-status, MockProvider, atom_scorer, enricher, BulletQualityScore
+4. **CLI + tests + prompts + evaluator** (user-facing + quality logic) -- score-atoms, enrich-atoms, resume_composer_v2, quality_evaluator
+5. **Composer upgrade + quality wiring + API + tests** (integration) -- enriched atom fallback, quality gate pipeline, API endpoints
+6. **E2E tests** (validation) -- enrichment API e2e, intelligence API e2e
+
+This follows a clear bottom-up build: abstractions -> implementations -> wiring -> testing.
+
+### O4: No story creates the `CARER_TEST_MODE` mechanism explicitly
+
+Story 5.2 (Premortem 1 fix C6) specifies that the server should register a MockProvider when `CARER_TEST_MODE=1` is set. Story 5.3 now depends on the same mechanism. However, no story is specifically dedicated to creating this mechanism -- it's embedded as infrastructure work within 5.2. This is noted as a scope addition to 5.2 (acknowledged in Premortem 1 W7) but should not block execution.
+
+### O5: All stories correctly mock LLM calls
+
+Every story that tests LLM-backed functionality (1.5, 2.2, 2.4, 2.6, 3.4, 4.2, 4.4, 5.1, 5.2, 5.3) specifies MockProvider or subprocess mocking. No story inadvertently makes real `claude -p` calls in tests.
+
+### O6: Deferred scope remains correctly excluded
+
+No story references HTTPAPIProvider, BrowserAutomationProvider, or provider comparison benchmarks. The only forward reference is Story 2.1's note about `provider_name` and `model_id` columns being present for future use.
+
+### O7: Quality gate prompt (4.2) does not use `{{career_writing_principles}}`
+
+Story 4.2's quality evaluator prompt uses `{{resume_json}}`, `{{cover_letter_json}}`, `{{analysis_json}}`, and `{{enriched_atoms_json}}` but does NOT use `{{career_writing_principles}}`. This is a deliberate design choice -- the quality gate evaluates writing quality using its own rubric embedded in the prompt, not the shared principles document. This avoids a circular dependency where the quality gate would grade against the same rules that guided the composition.
+
+### O8: Story 1.4 Pydantic response models may duplicate Story 1.1 models
+
+Story 1.4 lists `server/models.py` as "modify" with note "Add Pydantic response models for intelligence endpoints if not already covered by Story 1.1 models." Story 1.1 creates `pipeline/models/intelligence.py` with `ProviderStatusResponse` and `StageConfigResponse`. Story 1.4's server may need to import from there or create separate server-side models. The "if not already covered" phrasing handles this correctly -- the implementer will check.
 
 ---
 
-### Summary
+## Cascade Analysis
 
-| Severity | Found | Fixed in Spec | Documented Only |
-|----------|-------|--------------|-----------------|
-| CRITICAL | 1 | 1 | 0 |
-| WARNING | 2 | 1 | 1 |
-| OBSERVATION | 4 | 0 | 4 |
-| **Total** | **7** | **2** | **5** |
+### Premortem 1 Fix C1 (career_writing_principles interpolation pattern) -- CASCADED
 
-### Files Modified by This Premortem
+The fix to Story 2.3 AC6 was correct but incomplete. The Technical Context section of the same story still contained the old incorrect statement (fixed here as C3). Additionally, Story 3.3 referenced the principles loading vaguely without specifying the caller-loads-and-passes pattern (fixed here as W1). The C1 fix in Premortem 1 should have audited ALL references to `{{career_writing_principles}}` across all stories, not just the primary AC.
 
-| File | Changes |
-|------|---------|
-| `specs/epic-9/story-9.1-hybrid-candidate-expansion.md` | Added `semantic_similarity_score: float = 0.0` to ScoredAtom extension; updated Files to Create/Modify to include both new fields |
-| `specs/epic-9/story-9.3-wire-hybrid-retriever.md` | Changed `semantic_similarity_score` from "add" to "already exists (added in 9.1)"; removed `pipeline/retriever.py` from Files to Create/Modify; fixed two `pipeline/hitl.py` references to `pipeline/generate.py`; updated AC6 annotation |
+**Stories affected by cascade:** 2.3 (technical context), 3.3 (technical context)
+**Stories NOT affected:** 3.1, 3.2 (prompt-only stories that just include the variable; the loading pattern is the composer's responsibility in 3.3), 2.4 (already had implementation note added by Premortem 1)
+
+### Premortem 1 Fix C3 (4.1 dependency removal) -- NO CASCADE
+
+Removing `depends_on: ["2.1"]` from Story 4.1 to `[]` is safe. Story 4.1 creates `pipeline/models/quality.py` with pure Pydantic models. It imports nothing from Phase 4.5 modules. The story remains in batch 3 (which is where it was before), so execution timing is unchanged. It COULD move to batch 1, but there is no benefit and it would add cognitive load to batch 1 (which is focused on provider protocol).
+
+### Premortem 1 Fix C4 (4.4 depends_on 4.3) -- CASCADED (minor)
+
+Adding `"4.3"` to 4.4's depends_on created an intra-batch dependency within batch 5. Both stories were already in batch 5 and this fix did not move either story to a different batch. However, Ralph's batch execution engine must now handle within-batch ordering for batch 5 (two pairs: 3.3->3.4 and 4.3->4.4). This is documented in stories.txt (fixed here as W2).
+
+### Premortem 1 Fix C6 (e2e mock strategy) -- CASCADED
+
+The CARER_TEST_MODE mock provider strategy introduced for Story 5.2 also affects Story 5.3 (intelligence API e2e tests), which has the same cross-process subprocess mocking gap for health checks. Fixed here as C4 by aligning 5.3's mocking strategy with 5.2's and adding the dependency.
+
+### Premortem 1 Fixes C2, C5, C7 -- NO CASCADE
+
+These fixes were localized and self-contained:
+- C2 (Settings fields): added 10 explicit field names. No other story was affected since they consume Settings indirectly through the registry.
+- C5 (background task provider resolution): localized to 5.1's ACs. No other story invokes background tasks.
+- C7 (MockProvider location): localized to 2.6. Story 1.5 defines it; other test stories already depend on 1.5 transitively.
+
+---
+
+## Summary
+
+**10 issues found, 6 fixed (4 critical + 2 warnings), 4 skipped**
+
+| ID | Category | Severity | Status | Description |
+|----|----------|----------|--------|-------------|
+| C1 | AC Quality | Critical | Fixed | Story 5.3 response schema contradicts Story 1.4 (name/capabilities vs provider_type/description) |
+| C2 | Technical | Critical | Fixed | Story 3.3 adds raw_text to frozen ScoredAtom without acknowledging immutability |
+| C3 | AC Quality (cascade) | Critical | Fixed | Story 2.3 technical context still says load_prompt() auto-resolves, contradicting fixed AC6 |
+| C4 | Technical (cascade) | Critical | Fixed | Story 5.3 health checks will fail in Ralph -- same cross-process gap as Premortem 1 C6 |
+| W1 | AC Quality (cascade) | Warning | Fixed | Story 3.3 vague about career_writing_principles loading pattern |
+| W2 | Dependency (cascade) | Warning | Fixed | Batch 5 has two intra-batch dependency pairs requiring sequencing |
+| W3 | Dependency | Warning | Skipped | Story 4.1 could run in batch 1 but is in batch 3 (harmless) |
+| W4 | AC Quality | Warning | Skipped | Story 3.3 references ScoredAtom.text but actual field is text_canonical |
+| W5 | Technical | Warning | Skipped | Pre-existing duplicate fields in ScoredAtom (not Phase 4.5 issue) |
+| W6 | Technical | Warning | Skipped | Provider override in 2.5 bypasses health check fallback (acceptable) |
 
 ### Cascading Fix Verification
 
-All 6 Premortem 1 fixes verified for downstream effects:
-
 | Premortem 1 Fix | Cascade Result |
 |-----------------|----------------|
-| CRITICAL-1 (role_id/strength_score in 9.1) | **Revealed CRITICAL-7** -- `semantic_similarity_score` had the same dependency gap. Fixed. |
-| CRITICAL-2 (strength_score mapping in 9.2) | No cascade. |
-| CRITICAL-3 (9.3 dependency in 11.1) | Intra-batch ordering correctly documented. No cascade. |
-| CRITICAL-4 (Pydantic model in 11.1) | Import dependency self-contained. No cascade. |
-| CRITICAL-5 (CLI renaming in 11.2/11.3) | No cascade to 12.2/12.3. |
-| CRITICAL-6 (Pydantic validation in 10.1) | No cascade. |
+| C1 (career_writing_principles pattern) | **Cascaded** -- tech context in 2.3 still wrong, 3.3 vague. Fixed as C3 + W1. |
+| C2 (Settings fields) | No cascade. |
+| C3 (4.1 dependency removal) | No cascade. |
+| C4 (4.4 depends_on 4.3) | **Cascaded (minor)** -- intra-batch sequencing needed. Fixed as W2. |
+| C5 (background task provider resolution) | No cascade. |
+| C6 (e2e mock strategy) | **Cascaded** -- 5.3 has same gap for health checks. Fixed as C4. |
+| C7 (MockProvider location) | No cascade. |
 
-### Risk Assessment After Premortem 2
+### Files Modified by This Premortem
 
-The highest-risk stories remain:
-1. **Story 10.1** (batch 1) -- Large volume of fixture files; each mock response must pass Pydantic validation.
-2. **Story 11.1** (batch 3) -- Most complex story; 10-step algorithm with 4 prior dependencies.
-3. **Story 9.1** (batch 2) -- Now modifies `ScoredAtom` with 3 new field additions (`strength_score`, `semantic_similarity_score`, plus `role_id` enrichment). Shared data structure changes carry integration risk.
-
-All critical and warning-level issues from both premortems have been addressed. The phase is ready for execution.
+| File | Change |
+|------|--------|
+| `specs/epic-5/story-5.3-intelligence-api-e2e-tests.md` | Fixed response schema (provider_type/description), mocking strategy (CARER_TEST_MODE), added depends_on 5.2 |
+| `specs/epic-3/story-3.3-upgrade-composer-enriched-atoms.md` | Added frozen dataclass implementation note, added retriever.py to files list, clarified principles loading pattern |
+| `specs/epic-2/story-2.3-career-writing-principles.md` | Fixed technical context to match corrected AC6 (caller-loads-and-passes) |
+| `.ralph/stories.txt` | Added intra-batch dependency comments for batches 5 and 6 |

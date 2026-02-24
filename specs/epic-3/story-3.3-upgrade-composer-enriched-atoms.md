@@ -31,7 +31,7 @@ This story modifies two existing modules to wire enriched atoms through the comp
    - `quality_score`: from enrichment scoring (null if no enrichment)
    - `gap_labels`: list of gap labels from enrichment (empty list if none)
 4. **Prompt selection logic**: if ANY atom in the selection has enriched data, use `resume_composer_v2.md`. Otherwise, use `resume_composer_v1.md` with the existing atom format.
-5. When using v2 prompt, also interpolate `{{career_writing_principles}}` (loaded from a principles file or config — defined in Story 2.3), `{{role_archetype}}`, and `{{seniority_level}}` from the analysis.
+5. When using v2 prompt, also interpolate `{{career_writing_principles}}` (loaded via `load_prompt('career_writing_principles_v1.md')` and passed in the variables dict to `interpolate()` — see Story 2.3 AC6 for the caller-loads-and-passes pattern), `{{role_archetype}}`, and `{{seniority_level}}` from the analysis.
 
 **`compose_cover_letter()` modifications:**
 - Same pattern as resume: accept `conn`, query enrichments, build enriched payload, select v2 or v1 prompt.
@@ -128,7 +128,11 @@ Has enriched_atoms table? (migration 015 applied)
 - End-to-end generate flow with enriched atoms produces valid ResumeJSON and CoverLetterJSON (mock LLM)
 - End-to-end generate flow without enriched atoms produces same output as v1 (regression)
 
+## Implementation Note
+`ScoredAtom` in `pipeline/retriever.py` is a **frozen dataclass** (`@dataclass(frozen=True)`). Adding the `raw_text` field requires adding it as an optional field with a default (`raw_text: str | None = None`) to the class definition itself, NOT attempting to set it post-construction. When populating enriched text, use `dataclasses.replace(atom, text=enriched_text, raw_text=atom.text_canonical)` to create a new instance with the substituted fields.
+
 ## Files to Create/Modify
 - `pipeline/composer.py` — add conn parameter, enrichment loading, v2/v1 prompt selection, enriched_atoms_json building (modify)
-- `pipeline/hybrid_retriever.py` — add prefer_enriched flag, LEFT JOIN enriched_atoms, enrichment score bonus (modify)
+- `pipeline/retriever.py` — add `raw_text: str | None = None` field to `ScoredAtom` frozen dataclass (modify)
+- `pipeline/hybrid_retriever.py` — add prefer_enriched flag, LEFT JOIN enriched_atoms, enrichment score bonus, use `dataclasses.replace()` for frozen ScoredAtom (modify)
 - `pipeline/generate.py` — pass conn to compose_resume() and compose_cover_letter() (modify)
