@@ -1144,6 +1144,44 @@ def status_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def insights_cli(argv: list[str] | None = None) -> None:
+    """Display aggregated insights: lint score trends, atom freshness, and analytics."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="insights",
+        description="Display aggregated insights: lint score trends, atom freshness, "
+        "company history, atom usage, and archetype distribution.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.insights import compile_insights, format_insights
+
+        data = compile_insights(conn)
+        print(format_insights(data))
+    finally:
+        conn.close()
+
+
 _VALID_FEEDBACK_SOURCES = (
     "recruiter",
     "interviewer",
