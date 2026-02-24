@@ -62,3 +62,55 @@ def test_resolved_path_is_absolute():
     resolved = s.db_path_resolved
     assert resolved.is_absolute()
     assert "~" not in str(resolved)
+
+
+# ---- warm_index tests (Story 13.3) ----
+
+
+def test_warm_index_default():
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.warm_index is True
+
+
+def test_warm_index_disabled(monkeypatch):
+    monkeypatch.setenv("CARER_WARM_INDEX", "0")
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.warm_index is False
+
+
+def test_warm_index_enabled_explicit(monkeypatch):
+    monkeypatch.setenv("CARER_WARM_INDEX", "1")
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.warm_index is True
+
+
+# ---- cache_enabled tests (Story 13.3) ----
+
+
+def test_cache_enabled_default():
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.cache_enabled is True
+
+
+def test_cache_enabled_disabled(monkeypatch):
+    monkeypatch.setenv("CARER_CACHE_ENABLED", "0")
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.cache_enabled is False
+
+
+def test_cache_enabled_explicit(monkeypatch):
+    monkeypatch.setenv("CARER_CACHE_ENABLED", "1")
+    from pipeline.config import Settings
+
+    s = Settings()
+    assert s.cache_enabled is True
