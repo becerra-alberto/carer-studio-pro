@@ -50,9 +50,9 @@ class LintResult(BaseModel):
     database column name.  A result may only be marked passing when there
     are no failures.
 
-    Quality gate fields (quality_pass through overall_quality_score) are
-    populated after evaluate_quality() runs. They remain None when the quality
-    gate is skipped (--skip-quality-gate).
+    Quality gate fields are optional and remain ``None`` when the quality gate
+    is skipped.  Use ``merged_pass`` to evaluate the combined structural + quality
+    verdict in a single boolean.
     """
 
     pass_: bool = Field(..., alias="pass", description="True only when failures is empty")
@@ -98,12 +98,15 @@ class LintResult(BaseModel):
             )
         return self
 
+    @property
     def merged_pass(self) -> bool:
-        """Return True only when both structural and quality checks pass.
+        """Return True only when both structural lint and quality gate pass.
 
-        - If quality_pass is None (gate was skipped), only structural pass_ is checked.
-        - If quality_pass is False, returns False regardless of structural pass_.
+        When ``quality_pass`` is ``None`` (quality gate was skipped), the
+        structural result alone determines the outcome.
         """
+        if not self.pass_:
+            return False
         if self.quality_pass is None:
-            return self.pass_
-        return self.pass_ and self.quality_pass
+            return True
+        return self.quality_pass

@@ -2,7 +2,7 @@
 id: "4.4"
 epic: 4
 title: "Quality Gate Unit Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase45-intelligence-writing.md"
 priority: high
 estimation: medium

@@ -418,14 +418,14 @@ def test_merged_pass_true_when_both_pass():
     """AC5: merged_pass returns True when pass_=True and quality_pass=True."""
     lint = _make_lint_result(pass_=True)
     merged = merge_quality_result(lint, _make_passing_quality_result())
-    assert merged.merged_pass() is True
+    assert merged.merged_pass is True
 
 
 def test_merged_pass_false_when_quality_fails():
     """AC5: merged_pass returns False when pass_=True and quality_pass=False."""
     lint = _make_lint_result(pass_=True)
     merged = merge_quality_result(lint, _make_failing_quality_result())
-    assert merged.merged_pass() is False
+    assert merged.merged_pass is False
 
 
 def test_merged_pass_false_when_structural_fails():
@@ -446,7 +446,7 @@ def test_merged_pass_false_when_structural_fails():
         }
     )
     merged = merge_quality_result(lint, _make_passing_quality_result())
-    assert merged.merged_pass() is False
+    assert merged.merged_pass is False
 
 
 def test_merged_pass_true_when_quality_skipped():
@@ -454,7 +454,7 @@ def test_merged_pass_true_when_quality_skipped():
     lint = _make_lint_result(pass_=True)
     # quality_pass=None means quality gate was not run
     assert lint.quality_pass is None
-    assert lint.merged_pass() is True
+    assert lint.merged_pass is True
 
 
 def test_merged_pass_false_when_structural_fails_quality_skipped():
@@ -471,7 +471,7 @@ def test_merged_pass_false_when_structural_fails_quality_skipped():
         **{"pass": False, "scores": scores, "failures": ["Structural failure"]}
     )
     assert lint.quality_pass is None
-    assert lint.merged_pass() is False
+    assert lint.merged_pass is False
 
 
 # ---------------------------------------------------------------------------
