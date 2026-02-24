@@ -1230,7 +1230,7 @@ def update_status_cli(argv: list[str] | None = None) -> None:
     )
     parser.add_argument(
         "--status",
-        default=None,
+        required=True,
         choices=["captured", "drafted", "applied", "interviewing", "rejected", "offer"],
         help="New status value for the application.",
     )
@@ -1263,14 +1263,7 @@ def update_status_cli(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
 
-    # --feedback requires --status
-    if args.feedback and not args.status:
-        parser.error("--feedback requires --status")
-
-    # --feedback-source without --feedback is a no-op warning, not an error
-    if not args.status:
-        parser.error("--status is required")
-
+    # --feedback requires --status (always true now since --status is required)
     feedback_source = args.feedback_source if args.feedback_source else "other"
 
     settings = Settings()
@@ -1304,7 +1297,7 @@ def update_status_cli(argv: list[str] | None = None) -> None:
             feedback_source=feedback_source,
         )
 
-        print(f"Status updated: {args.application_id} → {args.status}")
+        print(f"Status updated: {args.application_id} -> {args.status}")
         if args.feedback:
             print(f"Feedback recorded ({feedback_source})")
     except Exception as e:

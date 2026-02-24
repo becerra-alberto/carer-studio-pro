@@ -5,6 +5,7 @@
 -- Uses CREATE-INSERT-DROP-RENAME pattern because SQLite cannot ALTER CHECK constraints.
 -- PRAGMA foreign_keys = OFF is required because other tables (application_analysis, runs)
 -- reference applications(application_id) via foreign keys.
+-- Prerequisite for Story 15.2 (update-status CLI). Originally specified by Story 13.1 / PRD DD-5.
 
 PRAGMA foreign_keys = OFF;
 
@@ -48,13 +49,13 @@ CREATE INDEX IF NOT EXISTS idx_applications_linkedin_job_id ON applications(link
 
 -- 5. Create application_status_history table
 CREATE TABLE IF NOT EXISTS application_status_history (
-    history_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    history_id      TEXT PRIMARY KEY,
     application_id  TEXT NOT NULL REFERENCES applications(application_id),
     old_status      TEXT NOT NULL,
     new_status      TEXT NOT NULL,
     changed_at      TEXT NOT NULL,
-    changed_by      TEXT NOT NULL,
-    note            TEXT
+    changed_by      TEXT NOT NULL DEFAULT 'user',
+    note            TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_status_history_app_id ON application_status_history(application_id);

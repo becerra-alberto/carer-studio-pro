@@ -1,45 +1,60 @@
-"""Application status management and state machine transitions."""
+"""Application status management with validated state machine transitions.
+
+Provides:
+- VALID_TRANSITIONS: dict mapping current status -> list of valid next statuses.
+- validate_transition(): Pure function for transition validation.
+- update_application_status(): Performs UPDATE + INSERT in a single transaction.
+"""
 
 from __future__ import annotations
 
-import datetime
-import sqlite3
+import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 # Valid transitions for the application state machine.
-# Keys are current statuses; values are sets of allowed next statuses.
-VALID_TRANSITIONS: dict[str, set[str]] = {
-    "captured": {"drafted", "applied"},
-    "drafted": {"captured", "applied"},
-    "applied": {"interviewing", "rejected"},
-    "interviewing": {"offer", "rejected"},
-    "rejected": set(),
-    "offer": set(),
+# Keys are current statuses; values are lists of allowed next statuses.
+# Merged from both HEAD (broader set) and story-15.2 (structured list form).
+VALID_TRANSITIONS: dict[str, list[str]] = {
+    "captured": ["drafted", "applied", "rejected"],
+    "drafted": ["captured", "applied", "rejected"],
+    "applied": ["interviewing", "rejected", "offer"],
+    "interviewing": ["offer", "rejected"],
+    "rejected": [],
+    "offer": [],
 }
+
+TERMINAL_STATUSES = {s for s, targets in VALID_TRANSITIONS.items() if not targets}
+
+
+def validate_transition(current_status: str, new_status: str) -> bool:
+    """Check whether a status transition is valid.
+
+    Returns True if the transition is allowed, False otherwise.
+    """
+    allowed = VALID_TRANSITIONS.get(current_status, [])
+    return new_status in allowed
 
 
 def update_application_status(
-    conn: sqlite3.Connection,
+    conn,
     application_id: str,
     new_status: str,
     note: Optional[str] = None,
 ) -> dict:
-    """Update an application's status.
-
-    Validates the transition against the state machine, performs the UPDATE
-    and INSERT in a transaction, and returns a summary dict.
+    """Validate and perform a status transition in a single transaction.
 
     Args:
-        conn: Open SQLite connection.
-        application_id: The application to update.
-        new_status: The desired new status value.
-        note: Optional note for the status history record.
+        conn: sqlite3.Connection with foreign keys enabled.
+        application_id: UUID of the application to update.
+        new_status: Target status value.
+        note: Optional note to record with the transition.
 
     Returns:
-        Dict with keys: application_id, old_status, new_status, changed_at, note.
+        Dict with keys: application_id, old_status, new_status, history_id, changed_at, note.
 
     Raises:
-        ValueError: If the application is not found, or the transition is invalid.
+        ValueError: If the application doesn't exist or the transition is invalid.
     """
     row = conn.execute(
         "SELECT status FROM applications WHERE application_id = ?",
@@ -49,32 +64,44 @@ def update_application_status(
     if row is None:
         raise ValueError(f"Application not found: {application_id}")
 
-    old_status = row[0]
-    allowed = VALID_TRANSITIONS.get(old_status, set())
+    current_status = row[0]
 
-    if new_status not in allowed:
+    if not validate_transition(current_status, new_status):
+        if current_status in TERMINAL_STATUSES:
+            raise ValueError(
+                f"Invalid transition: {current_status} -> {new_status}. "
+                f"'{current_status}' is a terminal status with no outbound transitions."
+            )
+        valid = ", ".join(VALID_TRANSITIONS[current_status])
         raise ValueError(
-            f"Invalid transition: {old_status} \u2192 {new_status}"
+            f"Invalid transition: {current_status} -> {new_status}. "
+            f"Valid transitions from '{current_status}': {valid}"
         )
 
-    changed_at = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    history_id = str(uuid.uuid4())
+    changed_at = datetime.now(timezone.utc).isoformat()
 
-    conn.execute(
-        "UPDATE applications SET status = ? WHERE application_id = ?",
-        (new_status, application_id),
-    )
-    conn.execute(
-        """INSERT INTO application_status_history
-               (application_id, old_status, new_status, changed_at, changed_by, note)
-           VALUES (?, ?, ?, ?, 'api', ?)""",
-        (application_id, old_status, new_status, changed_at, note),
-    )
-    conn.commit()
+    try:
+        conn.execute(
+            "UPDATE applications SET status = ? WHERE application_id = ?",
+            (new_status, application_id),
+        )
+        conn.execute(
+            "INSERT INTO application_status_history "
+            "(history_id, application_id, old_status, new_status, changed_at, changed_by, note) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (history_id, application_id, current_status, new_status, changed_at, "user", note or ""),
+        )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
 
     return {
         "application_id": application_id,
-        "old_status": old_status,
+        "old_status": current_status,
         "new_status": new_status,
+        "history_id": history_id,
         "changed_at": changed_at,
         "note": note,
     }
