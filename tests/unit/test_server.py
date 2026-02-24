@@ -1569,6 +1569,7 @@ class TestGetRegressionDiff:
 # ── AC9: All Regression Responses Validated via Pydantic ───────────────────
 
 
+
 class TestRegressionResponseModelsValidate:
     def test_regression_response_models_validate(self, client, tmp_db):
         """Validate all regression endpoint responses against their Pydantic models."""
@@ -1611,3 +1612,335 @@ class TestRegressionResponseModelsValidate:
         resp = client.get("/regressions/diff?baseline=run-val&current=run-val2")
         assert resp.status_code == 200
         RegressionDiffResponse(**resp.json())
+
+
+# ── Helpers for Module J (Application Tracker) tests ─────────────────────
+
+
+def _insert_app(
+    db_path: str,
+    application_id: str,
+    company: str = "Acme Corp",
+    job_title: str = "Senior Engineer",
+    status: str = "captured",
+    captured_at: str = "2026-02-22T10:00:00Z",
+) -> None:
+    """Insert an application row with configurable fields."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO applications
+               (application_id, source, source_url, captured_at,
+                company, job_title, description, status)
+           VALUES (?, 'manual', 'https://example.com/jobs/1', ?,
+                   ?, ?, 'Some job description.', ?)""",
+        (application_id, captured_at, company, job_title, status),
+    )
+    conn.commit()
+    conn.close()
+
+
+def _insert_run_with_lint(
+    db_path: str,
+    run_id: str,
+    application_id: str,
+    lint_score: float,
+    started_at: str = "2026-02-22T12:00:00Z",
+) -> None:
+    """Insert a successful run with a lint score in run_outputs."""
+    conn = sqlite3.connect(db_path)
+    conn.execute(
+        """INSERT INTO runs
+               (run_id, application_id, status, started_at, ended_at,
+                pipeline_version, template_versions, prompt_versions, model_versions,
+                failure_reason, hitl_overrides, timing_breakdown)
+           VALUES (?, ?, 'success', ?, '2026-02-22T12:05:00Z',
+                   'test', '{}', '{}', '{}', NULL, '{}', '{}')""",
+        (run_id, application_id, started_at),
+    )
+    lint_report = json.dumps({"overall_score": lint_score})
+    conn.execute(
+        """INSERT INTO run_outputs (run_id, lint_report_json)
+           VALUES (?, ?)""",
+        (run_id, lint_report),
+    )
+    conn.commit()
+    conn.close()
+
+
+# ── Integration: GET /dashboard ────────────────────────────────────────────
+
+
+class TestGetDashboard:
+    def test_dashboard_endpoint_structure(self, client, tmp_db):
+        """Seed applications in multiple statuses. Assert 200 and all required keys."""
+        _insert_app(tmp_db, str(uuid.uuid4()), status="captured")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="captured")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="captured")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="drafted")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="drafted")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="applied")
+
+        resp = client.get("/dashboard")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert "applications_by_status" in body
+        assert "last_application_at" in body
+        assert "this_week_count" in body
+        assert "this_month_count" in body
+        assert "avg_lint_score" in body
+        assert "intermediate_state_applications" in body
+
+        counts = body["applications_by_status"]
+        assert counts["captured"] == 3
+        assert counts["drafted"] == 2
+        assert counts["applied"] == 1
+        assert counts["interviewing"] == 0
+        assert counts["rejected"] == 0
+        assert counts["offer"] == 0
+
+    def test_dashboard_endpoint_empty_db(self, client, tmp_db):
+        """Empty DB → 200, all counts 0, last_application_at null."""
+        resp = client.get("/dashboard")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["last_application_at"] is None
+        counts = body["applications_by_status"]
+        assert sum(counts.values()) == 0
+        assert body["this_week_count"] == 0
+        assert body["this_month_count"] == 0
+        assert body["intermediate_state_applications"] == []
+
+    def test_dashboard_endpoint_avg_lint_score(self, client, tmp_db):
+        """Seed 10 runs with known lint scores. Assert avg_lint_score matches expected."""
+        scores = [0.5, 0.6, 0.7, 0.8, 0.9, 0.55, 0.65, 0.75, 0.85, 0.95]
+        for i, score in enumerate(scores):
+            app_id = str(uuid.uuid4())
+            run_id = str(uuid.uuid4())
+            _insert_app(tmp_db, app_id, status="applied")
+            _insert_run_with_lint(
+                tmp_db, run_id, app_id, score,
+                started_at=f"2026-02-{10+i:02d}T12:00:00Z",
+            )
+
+        resp = client.get("/dashboard")
+        assert resp.status_code == 200
+        body = resp.json()
+        expected_avg = round(sum(scores) / len(scores), 2)
+        assert body["avg_lint_score"] == expected_avg
+
+
+# ── Integration: POST /applications/{id}/status ────────────────────────────
+
+
+class TestUpdateStatus:
+    def test_update_status_valid_transition(self, client, tmp_db):
+        """captured → drafted: 200 with correct old/new status, DB updated."""
+        app_id = str(uuid.uuid4())
+        _insert_app(tmp_db, app_id, status="captured")
+
+        resp = client.post(
+            f"/applications/{app_id}/status",
+            json={"status": "drafted"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["application_id"] == app_id
+        assert body["old_status"] == "captured"
+        assert body["new_status"] == "drafted"
+        assert "changed_at" in body
+
+        # Verify DB state
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT status FROM applications WHERE application_id = ?",
+            (app_id,),
+        ).fetchone()
+        conn.close()
+        assert row[0] == "drafted"
+
+    def test_update_status_with_note(self, client, tmp_db):
+        """applied → interviewing with note: response and history record include note."""
+        app_id = str(uuid.uuid4())
+        _insert_app(tmp_db, app_id, status="applied")
+
+        resp = client.post(
+            f"/applications/{app_id}/status",
+            json={"status": "interviewing", "note": "Phone screen scheduled"},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["note"] == "Phone screen scheduled"
+
+        # Verify history record
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            "SELECT note FROM application_status_history WHERE application_id = ?",
+            (app_id,),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == "Phone screen scheduled"
+
+    def test_update_status_invalid_transition(self, client, tmp_db):
+        """offer → captured: 422 with 'Invalid transition' in detail."""
+        app_id = str(uuid.uuid4())
+        _insert_app(tmp_db, app_id, status="offer")
+
+        resp = client.post(
+            f"/applications/{app_id}/status",
+            json={"status": "captured"},
+        )
+        assert resp.status_code == 422
+        assert "Invalid transition" in resp.json()["detail"]
+
+    def test_update_status_not_found(self, client, tmp_db):
+        """Non-existent application_id → 404."""
+        resp = client.post(
+            f"/applications/nonexistent/status",
+            json={"status": "drafted"},
+        )
+        assert resp.status_code == 404
+
+    def test_update_status_history_record_created(self, client, tmp_db):
+        """Valid transition creates a row in application_status_history."""
+        app_id = str(uuid.uuid4())
+        _insert_app(tmp_db, app_id, status="captured")
+
+        client.post(f"/applications/{app_id}/status", json={"status": "drafted"})
+
+        conn = sqlite3.connect(tmp_db)
+        row = conn.execute(
+            """SELECT old_status, new_status FROM application_status_history
+               WHERE application_id = ?""",
+            (app_id,),
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        assert row[0] == "captured"
+        assert row[1] == "drafted"
+
+
+# ── Integration: GET /applications/search ─────────────────────────────────
+
+
+class TestSearchApplications:
+    def test_search_by_company(self, client, tmp_db):
+        """Seed apps for Acme and Beta. Search by company=acme. Only Acme returned."""
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp")
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp")
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Beta Inc")
+
+        resp = client.get("/applications/search?company=acme")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 2
+        assert all(r["company"] == "Acme Corp" for r in body["results"])
+
+    def test_search_by_status(self, client, tmp_db):
+        """Seed apps in different statuses. Filter by status=applied."""
+        _insert_app(tmp_db, str(uuid.uuid4()), status="applied")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="applied")
+        _insert_app(tmp_db, str(uuid.uuid4()), status="captured")
+
+        resp = client.get("/applications/search?status=applied")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 2
+        assert all(r["status"] == "applied" for r in body["results"])
+
+    def test_search_combined_filters(self, client, tmp_db):
+        """3 Acme apps: 1 applied, 1 drafted, 1 captured. Filter company=acme&status=applied."""
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp", status="applied")
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp", status="drafted")
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp", status="captured")
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Beta Inc", status="applied")
+
+        resp = client.get("/applications/search?company=acme&status=applied")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 1
+        assert body["results"][0]["company"] == "Acme Corp"
+        assert body["results"][0]["status"] == "applied"
+
+    def test_search_by_date_range(self, client, tmp_db):
+        """Seed apps with known dates. Filter by since/until. Only in-range returned."""
+        _insert_app(
+            tmp_db, str(uuid.uuid4()),
+            captured_at="2026-02-05T10:00:00Z",
+        )
+        _insert_app(
+            tmp_db, str(uuid.uuid4()),
+            captured_at="2026-02-10T10:00:00Z",
+        )
+        _insert_app(
+            tmp_db, str(uuid.uuid4()),
+            captured_at="2026-02-20T10:00:00Z",
+        )
+
+        resp = client.get("/applications/search?since=2026-02-01&until=2026-02-15")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["total"] == 2
+
+    def test_search_default_limit(self, client, tmp_db):
+        """Seed 60 applications. No limit param. At most 50 returned."""
+        for _ in range(60):
+            _insert_app(tmp_db, str(uuid.uuid4()))
+
+        resp = client.get("/applications/search")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert len(body["results"]) <= 50
+
+    def test_search_no_results(self, client, tmp_db):
+        """No apps match filter. Returns results=[] and total=0."""
+        _insert_app(tmp_db, str(uuid.uuid4()), company="Acme Corp")
+
+        resp = client.get("/applications/search?company=nonexistent")
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["results"] == []
+        assert body["total"] == 0
+
+    def test_search_response_validates_pydantic(self, client, tmp_db):
+        """GET /applications/search response validates against ApplicationSearchResponse."""
+        from server.models import ApplicationSearchResponse
+
+        _insert_app(tmp_db, str(uuid.uuid4()))
+        resp = client.get("/applications/search")
+        assert resp.status_code == 200
+        ApplicationSearchResponse(**resp.json())
+
+
+# ── AC11: All new endpoint responses validated via Pydantic ──────────────
+
+
+class TestModuleJResponseModelsValidate:
+    def test_all_module_j_responses_validate(self, client, tmp_db):
+        """Validate all three new endpoint responses against their Pydantic models."""
+        from server.models import (
+            DashboardResponse,
+            UpdateStatusResponse,
+            ApplicationSearchResponse,
+        )
+
+        app_id = str(uuid.uuid4())
+        _insert_app(tmp_db, app_id, status="captured")
+
+        # GET /dashboard
+        resp = client.get("/dashboard")
+        assert resp.status_code == 200
+        DashboardResponse(**resp.json())
+
+        # POST /applications/{id}/status
+        resp = client.post(
+            f"/applications/{app_id}/status",
+            json={"status": "drafted"},
+        )
+        assert resp.status_code == 200
+        UpdateStatusResponse(**resp.json())
+
+        # GET /applications/search
+        resp = client.get("/applications/search")
+        assert resp.status_code == 200
+        ApplicationSearchResponse(**resp.json())

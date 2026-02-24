@@ -235,3 +235,52 @@ class RegressionDiffResponse(BaseModel):
     changed_prompts: dict[str, dict[str, str]]
     fixtures: list[RegressionDiffFixture]
     summary: dict[str, Any]
+
+
+# ── Module J (Application Tracker) models ─────────────────────────────────
+
+
+class DashboardResponse(BaseModel):
+    """Response from GET /dashboard."""
+
+    applications_by_status: dict[str, int]
+    last_application_at: Optional[str] = None
+    this_week_count: int
+    this_month_count: int
+    avg_lint_score: Optional[float] = None
+    intermediate_state_applications: list[dict[str, Any]]
+
+
+class UpdateStatusRequest(BaseModel):
+    """Request body for POST /applications/{id}/status."""
+
+    status: str = Field(..., min_length=1)
+    note: Optional[str] = None
+
+
+class UpdateStatusResponse(BaseModel):
+    """Response from POST /applications/{id}/status."""
+
+    application_id: str
+    old_status: str
+    new_status: str
+    changed_at: str
+    note: Optional[str] = None
+
+
+class ApplicationSearchResult(BaseModel):
+    """Single application result from GET /applications/search."""
+
+    application_id: str
+    company: str
+    job_title: str
+    status: str
+    captured_at: str
+    lint_score: Optional[float] = None
+
+
+class ApplicationSearchResponse(BaseModel):
+    """Response from GET /applications/search."""
+
+    results: list[ApplicationSearchResult]
+    total: int
