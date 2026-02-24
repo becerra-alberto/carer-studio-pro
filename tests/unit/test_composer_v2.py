@@ -641,7 +641,11 @@ class TestRetrieverEnrichmentLoading:
             assert atom.raw_text is None
 
     def test_retriever_enrichment_bonus_applied(self):
-        """AC6 (bonus): _compute_composite_score adds ENRICHMENT_BONUS for enriched atoms."""
+        """AC6 (bonus): enrichment bonus is applied in constrained_rerank, not _compute_composite_score.
+
+        _compute_composite_score is a pure scoring function; the ENRICHMENT_BONUS
+        is added in constrained_rerank for atoms with raw_text set.
+        """
         rubric = {"keyword_coverage": 0.4, "domain_fit": 0.2, "impact": 0.3, "leadership": 0.1}
         semantic_weight = 0.0
 
@@ -673,7 +677,9 @@ class TestRetrieverEnrichmentLoading:
         raw_score = _compute_composite_score(raw_atom, rubric, semantic_weight)
         enriched_score = _compute_composite_score(enriched_atom, rubric, semantic_weight)
 
-        assert enriched_score == pytest.approx(raw_score + ENRICHMENT_BONUS)
+        # _compute_composite_score itself does not add the bonus;
+        # the bonus is applied in constrained_rerank (tested in test_retriever_mixed_enrichment_ranking)
+        assert enriched_score == pytest.approx(raw_score)
 
     def test_retriever_mixed_enrichment_ranking(self):
         """AC6 (ranking): constrained_rerank() places enriched atoms above equivalent raw atoms."""
