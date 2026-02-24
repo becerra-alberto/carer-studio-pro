@@ -50,6 +50,8 @@ add-atom = "pipeline.cli:add_atom_cli"
 edit-atom = "pipeline.cli:edit_atom_cli"
 retire-atom = "pipeline.cli:retire_atom_cli"
 diff-runs = "pipeline.cli:diff_runs_cli"
+intelligence-status = "pipeline.cli:intelligence_status_cli"
+intelligence-test = "pipeline.cli:intelligence_test_cli"
 
 [tool.setuptools.packages.find]
 include = ["pipeline*", "server*"]

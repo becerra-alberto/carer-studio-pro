@@ -343,3 +343,23 @@ class RetireAtomResponse(BaseModel):
     retirement_reason: Optional[str] = None
     text_canonical_preview: str
     updated_at: str
+
+
+# ── Module S — Intelligence Provider endpoints ──────────────────────────────
+
+
+class IntelligenceStageStatus(BaseModel):
+    """Health and routing status for a single pipeline stage."""
+
+    stage: str
+    provider_name: str
+    model_id: str
+    healthy: bool
+    latency_ms: Optional[float] = None
+
+
+class IntelligenceProviderInfo(BaseModel):
+    """Available intelligence provider type with description."""
+
+    provider_type: str
+    description: str
