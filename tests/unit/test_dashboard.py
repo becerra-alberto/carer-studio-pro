@@ -1,18 +1,31 @@
-"""Tests for pipeline.dashboard — status dashboard queries and formatting."""
+"""Tests for pipeline.dashboard — status dashboard queries, formatting, and analytics."""
 
+from __future__ import annotations
+
+import datetime
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta, timezone
 
 import pytest
 
-from pipeline.dashboard import dashboard_summary, format_dashboard
+from pipeline.dashboard import (
+    atom_company_matrix,
+    atom_usage,
+    company_history,
+    dashboard_summary,
+    format_dashboard,
+)
 
 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
 def _setup_db(tmp_path) -> str:
@@ -30,7 +43,7 @@ def _open(db_path: str) -> sqlite3.Connection:
     return conn
 
 
-def _insert_application(
+def _insert_application_legacy(
     conn: sqlite3.Connection,
     app_id: str | None = None,
     status: str = "captured",
@@ -54,7 +67,46 @@ def _insert_application(
     return app_id
 
 
-def _insert_run(
+def _insert_application(
+    conn,
+    *,
+    company: str = "Acme Corp",
+    captured_at: str | None = None,
+    status: str = "captured",
+    application_id: str | None = None,
+) -> str:
+    app_id = application_id or str(uuid.uuid4())
+    conn.execute(
+        "INSERT INTO applications "
+        "(application_id, source, source_url, captured_at, company, job_title, status) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (app_id, "manual", "", captured_at or _now(), company, "Engineer", status),
+    )
+    conn.commit()
+    return app_id
+
+
+def _insert_atom(
+    conn,
+    *,
+    atom_id: str | None = None,
+    atom_type: str = "achievement",
+    text_canonical: str = "Did something great",
+    review_status: str = "accepted",
+) -> str:
+    aid = atom_id or str(uuid.uuid4())
+    now = _now()
+    conn.execute(
+        "INSERT INTO atoms "
+        "(atom_id, atom_type, text_canonical, review_status, created_at, updated_at) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        (aid, atom_type, text_canonical, review_status, now, now),
+    )
+    conn.commit()
+    return aid
+
+
+def _insert_run_legacy(
     conn: sqlite3.Connection,
     run_id: str,
     app_id: str,
@@ -72,6 +124,16 @@ def _insert_run(
     conn.commit()
 
 
+def _insert_run(conn, *, run_id: str, application_id: str) -> str:
+    conn.execute(
+        "INSERT INTO runs (run_id, application_id, status, started_at) "
+        "VALUES (?, ?, ?, ?)",
+        (run_id, application_id, "success", _now()),
+    )
+    conn.commit()
+    return run_id
+
+
 def _insert_run_output(
     conn: sqlite3.Connection,
     run_id: str,
@@ -87,8 +149,17 @@ def _insert_run_output(
     conn.commit()
 
 
+def _insert_run_selection(conn, *, run_id: str, atom_id: str, rank_score: float = 1.0) -> None:
+    conn.execute(
+        "INSERT INTO run_selections (run_id, atom_id, rank_score, rank_position) "
+        "VALUES (?, ?, ?, ?)",
+        (run_id, atom_id, rank_score, 1),
+    )
+    conn.commit()
+
+
 # ---------------------------------------------------------------------------
-# test_dashboard_summary_counts
+# Dashboard Summary Tests (HEAD — status dashboard)
 # ---------------------------------------------------------------------------
 
 
@@ -97,17 +168,16 @@ def test_dashboard_summary_counts(tmp_path):
     db_path = _setup_db(tmp_path)
     conn = _open(db_path)
 
-    # 3 captured, 2 drafted, 4 applied, 1 interviewing (if status allows), 2 rejected, 1 offer
     for _ in range(3):
-        _insert_application(conn, status="captured")
+        _insert_application_legacy(conn, status="captured")
     for _ in range(2):
-        _insert_application(conn, status="drafted")
+        _insert_application_legacy(conn, status="drafted")
     for _ in range(4):
-        _insert_application(conn, status="applied")
+        _insert_application_legacy(conn, status="applied")
     for _ in range(2):
-        _insert_application(conn, status="rejected")
+        _insert_application_legacy(conn, status="rejected")
     for _ in range(1):
-        _insert_application(conn, status="offer")
+        _insert_application_legacy(conn, status="offer")
 
     summary = dashboard_summary(conn)
     conn.close()
@@ -121,19 +191,14 @@ def test_dashboard_summary_counts(tmp_path):
     assert summary["total_applications"] == 12
 
 
-# ---------------------------------------------------------------------------
-# test_dashboard_summary_last_application
-# ---------------------------------------------------------------------------
-
-
 def test_dashboard_summary_last_application(tmp_path):
     """Seed applications at known timestamps. Assert last_application_at matches most recent."""
     db_path = _setup_db(tmp_path)
     conn = _open(db_path)
 
-    _insert_application(conn, captured_at="2026-02-10T00:00:00")
-    _insert_application(conn, captured_at="2026-02-20T12:00:00")
-    _insert_application(conn, captured_at="2026-02-15T00:00:00")
+    _insert_application_legacy(conn, captured_at="2026-02-10T00:00:00")
+    _insert_application_legacy(conn, captured_at="2026-02-20T12:00:00")
+    _insert_application_legacy(conn, captured_at="2026-02-15T00:00:00")
 
     summary = dashboard_summary(conn)
     conn.close()
@@ -141,48 +206,31 @@ def test_dashboard_summary_last_application(tmp_path):
     assert summary["last_application_at"] == "2026-02-20T12:00:00"
 
 
-# ---------------------------------------------------------------------------
-# test_dashboard_summary_weekly_monthly
-# ---------------------------------------------------------------------------
-
-
 def test_dashboard_summary_weekly_monthly(tmp_path):
     """Seed applications spanning current week and month. Assert counts are correct."""
     db_path = _setup_db(tmp_path)
     conn = _open(db_path)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.datetime.now(timezone.utc)
 
-    # 2 applications today (in current week and month)
     today_iso = now.strftime("%Y-%m-%dT%H:%M:%S")
-    _insert_application(conn, captured_at=today_iso)
-    _insert_application(conn, captured_at=today_iso)
+    _insert_application_legacy(conn, captured_at=today_iso)
+    _insert_application_legacy(conn, captured_at=today_iso)
 
-    # 3 applications earlier this month but not this week (more than 7 days ago)
     earlier_this_month = now.replace(day=1, hour=1, minute=0, second=0)
-    # Make sure it's actually this month but at least 8 days ago
     if (now - earlier_this_month).days >= 8:
         for _ in range(3):
-            _insert_application(conn, captured_at=earlier_this_month.strftime("%Y-%m-%dT%H:%M:%S"))
+            _insert_application_legacy(conn, captured_at=earlier_this_month.strftime("%Y-%m-%dT%H:%M:%S"))
 
-    # 1 application last month (should not count)
     last_month = now.replace(day=1) - timedelta(days=1)
-    _insert_application(conn, captured_at=last_month.strftime("%Y-%m-%dT%H:%M:%S"))
+    _insert_application_legacy(conn, captured_at=last_month.strftime("%Y-%m-%dT%H:%M:%S"))
 
     summary = dashboard_summary(conn)
     conn.close()
 
-    # At minimum, 2 applications are in this week
     assert summary["this_week_count"] >= 2
-    # This month includes at least the 2 from today
     assert summary["this_month_count"] >= 2
-    # Last month's application should not be in this_month_count
     assert summary["this_month_count"] <= summary["total_applications"] - 1
-
-
-# ---------------------------------------------------------------------------
-# test_dashboard_summary_avg_lint_score
-# ---------------------------------------------------------------------------
 
 
 def test_dashboard_summary_avg_lint_score(tmp_path):
@@ -194,9 +242,9 @@ def test_dashboard_summary_avg_lint_score(tmp_path):
     expected_avg = round(sum(scores) / len(scores), 2)
 
     for i, score in enumerate(scores):
-        app_id = _insert_application(conn, captured_at=f"2026-02-{10+i:02d}T00:00:00")
+        app_id = _insert_application_legacy(conn, captured_at=f"2026-02-{10+i:02d}T00:00:00")
         run_id = str(uuid.uuid4())
-        _insert_run(conn, run_id, app_id, status="success",
+        _insert_run_legacy(conn, run_id, app_id, status="success",
                     started_at=f"2026-02-{10+i:02d}T14:00:00")
         lint_json = json.dumps({"overall_score": score})
         _insert_run_output(conn, run_id, lint_report_json=lint_json)
@@ -208,36 +256,26 @@ def test_dashboard_summary_avg_lint_score(tmp_path):
     assert abs(summary["avg_lint_score"] - expected_avg) < 0.01
 
 
-# ---------------------------------------------------------------------------
-# test_dashboard_summary_intermediate_states
-# ---------------------------------------------------------------------------
-
-
 def test_dashboard_summary_intermediate_states(tmp_path):
     """Seed captured apps with no runs and drafted apps with no outputs.
     Assert intermediate_state_applications contains expected IDs."""
     db_path = _setup_db(tmp_path)
     conn = _open(db_path)
 
-    # 2 captured with no runs
-    cap_id_1 = _insert_application(conn, status="captured", company="NoCo1", job_title="Role1")
-    cap_id_2 = _insert_application(conn, status="captured", company="NoCo2", job_title="Role2")
+    cap_id_1 = _insert_application_legacy(conn, status="captured", company="NoCo1", job_title="Role1")
+    cap_id_2 = _insert_application_legacy(conn, status="captured", company="NoCo2", job_title="Role2")
 
-    # 1 captured WITH a run (should NOT appear)
-    cap_with_run = _insert_application(conn, status="captured", company="HasRun", job_title="Role3")
+    cap_with_run = _insert_application_legacy(conn, status="captured", company="HasRun", job_title="Role3")
     run_id = str(uuid.uuid4())
-    _insert_run(conn, run_id, cap_with_run)
+    _insert_run_legacy(conn, run_id, cap_with_run)
 
-    # 1 drafted with no run_outputs
-    drafted_id = _insert_application(conn, status="drafted", company="DraftCo", job_title="Role4")
+    drafted_id = _insert_application_legacy(conn, status="drafted", company="DraftCo", job_title="Role4")
     draft_run_id = str(uuid.uuid4())
-    _insert_run(conn, draft_run_id, drafted_id, status="success")
-    # Note: no run_output inserted for this run
+    _insert_run_legacy(conn, draft_run_id, drafted_id, status="success")
 
-    # 1 drafted WITH run_outputs (should NOT appear)
-    drafted_with_out = _insert_application(conn, status="drafted", company="DraftDone", job_title="Role5")
+    drafted_with_out = _insert_application_legacy(conn, status="drafted", company="DraftDone", job_title="Role5")
     done_run_id = str(uuid.uuid4())
-    _insert_run(conn, done_run_id, drafted_with_out, status="success")
+    _insert_run_legacy(conn, done_run_id, drafted_with_out, status="success")
     _insert_run_output(conn, done_run_id)
 
     summary = dashboard_summary(conn)
@@ -249,11 +287,6 @@ def test_dashboard_summary_intermediate_states(tmp_path):
     assert drafted_id in intermediate_ids
     assert cap_with_run not in intermediate_ids
     assert drafted_with_out not in intermediate_ids
-
-
-# ---------------------------------------------------------------------------
-# test_dashboard_summary_empty_db
-# ---------------------------------------------------------------------------
 
 
 def test_dashboard_summary_empty_db(tmp_path):
@@ -272,11 +305,6 @@ def test_dashboard_summary_empty_db(tmp_path):
     assert summary["this_month_count"] == 0
     assert summary["avg_lint_score"] is None
     assert summary["intermediate_state_applications"] == []
-
-
-# ---------------------------------------------------------------------------
-# test_format_dashboard_output
-# ---------------------------------------------------------------------------
 
 
 def test_format_dashboard_output():
@@ -354,11 +382,6 @@ def test_format_dashboard_no_lint():
     assert "No applications need attention" in output
 
 
-# ---------------------------------------------------------------------------
-# test_status_cli_entry_point
-# ---------------------------------------------------------------------------
-
-
 def test_status_cli_entry_point():
     """Verify that status_cli function exists in pipeline.cli and is callable."""
     from pipeline.cli import status_cli
@@ -393,8 +416,8 @@ def test_status_cli_with_data(tmp_path, capsys):
 
     db_path = _setup_db(tmp_path)
     conn = _open(db_path)
-    _insert_application(conn, status="captured")
-    _insert_application(conn, status="applied")
+    _insert_application_legacy(conn, status="captured")
+    _insert_application_legacy(conn, status="applied")
     conn.close()
 
     status_cli(["--db", db_path])
@@ -416,3 +439,188 @@ def test_status_registered_in_pyproject():
     scripts = data.get("project", {}).get("scripts", {})
     assert "status" in scripts, "status not in [project.scripts]"
     assert scripts["status"] == "pipeline.cli:status_cli"
+
+
+# ---------------------------------------------------------------------------
+# Company History Tests (Story 15.3)
+# ---------------------------------------------------------------------------
+
+
+class TestCompanyHistoryCounts:
+    """AC1+AC2: Correct counts, sorted by count descending."""
+
+    def test_company_history_counts(self, temp_db):
+        _insert_application(temp_db, company="Acme Corp")
+        _insert_application(temp_db, company="Acme Corp")
+        _insert_application(temp_db, company="Acme Corp")
+        _insert_application(temp_db, company="Beta Inc")
+
+        result = company_history(temp_db)
+
+        assert len(result) == 2
+        assert result[0]["company"] == "Acme Corp"
+        assert result[0]["count"] == 3
+        assert result[0]["repeat"] is True
+        assert result[1]["company"] == "Beta Inc"
+        assert result[1]["count"] == 1
+        assert result[1]["repeat"] is False
+
+    def test_company_history_sorted_descending(self, temp_db):
+        _insert_application(temp_db, company="Alpha")
+        _insert_application(temp_db, company="Alpha")
+        _insert_application(temp_db, company="Alpha")
+        _insert_application(temp_db, company="Gamma")
+        _insert_application(temp_db, company="Gamma")
+        _insert_application(temp_db, company="Beta")
+
+        result = company_history(temp_db)
+
+        counts = [r["count"] for r in result]
+        assert counts == [3, 2, 1]
+
+
+class TestCompanyHistoryLastApplied:
+    """AC1: last_applied matches most recent timestamp."""
+
+    def test_company_history_last_applied(self, temp_db):
+        _insert_application(temp_db, company="Acme Corp", captured_at="2025-01-01T00:00:00Z")
+        _insert_application(temp_db, company="Acme Corp", captured_at="2025-06-15T12:00:00Z")
+
+        result = company_history(temp_db)
+
+        assert len(result) == 1
+        assert result[0]["last_applied"] == "2025-06-15T12:00:00Z"
+
+
+class TestCompanyHistoryEmpty:
+    """AC7: Empty database returns empty list."""
+
+    def test_company_history_empty_db(self, temp_db):
+        result = company_history(temp_db)
+        assert result == []
+
+
+# ---------------------------------------------------------------------------
+# Atom Usage Tests (Story 15.3)
+# ---------------------------------------------------------------------------
+
+
+class TestAtomUsageRanking:
+    """AC4: Atoms ranked by selection count, dead weight flagged."""
+
+    def test_atom_usage_ranking(self, temp_db):
+        atom_a = _insert_atom(temp_db, atom_id="atom-a", text_canonical="Atom A")
+        atom_b = _insert_atom(temp_db, atom_id="atom-b", text_canonical="Atom B")
+        atom_c = _insert_atom(temp_db, atom_id="atom-c", text_canonical="Atom C")
+
+        for i in range(5):
+            app_id = _insert_application(temp_db, company=f"Co-{i}")
+            run_id = f"run-a-{i}"
+            _insert_run(temp_db, run_id=run_id, application_id=app_id)
+            _insert_run_selection(temp_db, run_id=run_id, atom_id=atom_a)
+
+        for i in range(2):
+            app_id = _insert_application(temp_db, company=f"Co-b-{i}")
+            run_id = f"run-b-{i}"
+            _insert_run(temp_db, run_id=run_id, application_id=app_id)
+            _insert_run_selection(temp_db, run_id=run_id, atom_id=atom_b)
+
+        result = atom_usage(temp_db)
+
+        assert len(result) == 3
+        assert result[0]["atom_id"] == "atom-a"
+        assert result[0]["selection_count"] == 5
+        assert result[0]["dead_weight"] is False
+        assert result[1]["atom_id"] == "atom-b"
+        assert result[1]["selection_count"] == 2
+        assert result[1]["dead_weight"] is False
+        assert result[2]["atom_id"] == "atom-c"
+        assert result[2]["selection_count"] == 0
+        assert result[2]["dead_weight"] is True
+
+
+class TestAtomUsageExcludesRejected:
+    """AC5: Rejected atoms excluded from results."""
+
+    def test_atom_usage_excludes_rejected(self, temp_db):
+        accepted_id = _insert_atom(temp_db, atom_id="atom-accepted", review_status="accepted")
+        rejected_id = _insert_atom(temp_db, atom_id="atom-rejected", review_status="rejected")
+
+        app_id = _insert_application(temp_db, company="TestCo")
+        run_id = "run-mixed"
+        _insert_run(temp_db, run_id=run_id, application_id=app_id)
+        _insert_run_selection(temp_db, run_id=run_id, atom_id=accepted_id)
+        _insert_run_selection(temp_db, run_id=run_id, atom_id=rejected_id)
+
+        result = atom_usage(temp_db)
+
+        atom_ids = [r["atom_id"] for r in result]
+        assert "atom-accepted" in atom_ids
+        assert "atom-rejected" not in atom_ids
+
+
+class TestAtomUsageEmpty:
+    """AC7: Empty database returns empty list."""
+
+    def test_atom_usage_empty_db(self, temp_db):
+        result = atom_usage(temp_db)
+        assert result == []
+
+
+# ---------------------------------------------------------------------------
+# Atom-Company Matrix Tests (Story 15.3)
+# ---------------------------------------------------------------------------
+
+
+class TestAtomCompanyMatrix:
+    """AC6: Correct atom-to-company-to-count mapping."""
+
+    def test_atom_company_matrix(self, temp_db):
+        atom_a = _insert_atom(temp_db, atom_id="atom-a", text_canonical="Atom A")
+        atom_b = _insert_atom(temp_db, atom_id="atom-b", text_canonical="Atom B")
+
+        acme_app_1 = _insert_application(temp_db, company="Acme Corp")
+        acme_app_2 = _insert_application(temp_db, company="Acme Corp")
+        beta_app = _insert_application(temp_db, company="Beta Inc")
+
+        _insert_run(temp_db, run_id="run-acme-1", application_id=acme_app_1)
+        _insert_run_selection(temp_db, run_id="run-acme-1", atom_id=atom_a)
+        _insert_run_selection(temp_db, run_id="run-acme-1", atom_id=atom_b)
+
+        _insert_run(temp_db, run_id="run-acme-2", application_id=acme_app_2)
+        _insert_run_selection(temp_db, run_id="run-acme-2", atom_id=atom_a)
+
+        _insert_run(temp_db, run_id="run-beta-1", application_id=beta_app)
+        _insert_run_selection(temp_db, run_id="run-beta-1", atom_id=atom_a)
+
+        result = atom_company_matrix(temp_db)
+
+        assert len(result) == 2
+
+        atom_a_entry = next(r for r in result if r["atom_id"] == "atom-a")
+        atom_b_entry = next(r for r in result if r["atom_id"] == "atom-b")
+
+        assert atom_a_entry["companies"] == {"Acme Corp": 2, "Beta Inc": 1}
+        assert atom_b_entry["companies"] == {"Acme Corp": 1}
+
+        assert result[0]["atom_id"] == "atom-a"
+        assert result[1]["atom_id"] == "atom-b"
+
+    def test_atom_company_matrix_empty(self, temp_db):
+        result = atom_company_matrix(temp_db)
+        assert result == []
+
+    def test_atom_company_matrix_excludes_rejected(self, temp_db):
+        _insert_atom(temp_db, atom_id="atom-accepted", review_status="accepted")
+        _insert_atom(temp_db, atom_id="atom-rejected", review_status="rejected")
+
+        app_id = _insert_application(temp_db, company="TestCo")
+        _insert_run(temp_db, run_id="run-1", application_id=app_id)
+        _insert_run_selection(temp_db, run_id="run-1", atom_id="atom-accepted")
+        _insert_run_selection(temp_db, run_id="run-1", atom_id="atom-rejected")
+
+        result = atom_company_matrix(temp_db)
+
+        atom_ids = [r["atom_id"] for r in result]
+        assert "atom-accepted" in atom_ids
+        assert "atom-rejected" not in atom_ids
