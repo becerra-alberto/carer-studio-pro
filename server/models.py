@@ -235,3 +235,111 @@ class RegressionDiffResponse(BaseModel):
     changed_prompts: dict[str, dict[str, str]]
     fixtures: list[RegressionDiffFixture]
     summary: dict[str, Any]
+
+
+# ── Module J (Application Tracker) models ─────────────────────────────────
+
+
+class DashboardResponse(BaseModel):
+    """Response from GET /dashboard."""
+
+    applications_by_status: dict[str, int]
+    last_application_at: Optional[str] = None
+    this_week_count: int
+    this_month_count: int
+    avg_lint_score: Optional[float] = None
+    intermediate_state_applications: list[dict[str, Any]]
+
+
+class UpdateStatusRequest(BaseModel):
+    """Request body for POST /applications/{id}/status."""
+
+    status: str = Field(..., min_length=1)
+    note: Optional[str] = None
+
+
+class UpdateStatusResponse(BaseModel):
+    """Response from POST /applications/{id}/status."""
+
+    application_id: str
+    old_status: str
+    new_status: str
+    changed_at: str
+    note: Optional[str] = None
+
+
+class ApplicationSearchResult(BaseModel):
+    """Single application result from GET /applications/search."""
+
+    application_id: str
+    company: str
+    job_title: str
+    status: str
+    captured_at: str
+    lint_score: Optional[float] = None
+
+
+class ApplicationSearchResponse(BaseModel):
+    """Response from GET /applications/search."""
+
+    results: list[ApplicationSearchResult]
+    total: int
+
+
+# ── Module K -- Atom Health & Operations models ─────────────────────────────
+
+
+class CoverageGap(BaseModel):
+    """A role with no accepted non-retired atoms."""
+
+    role_id: str
+    company: str
+    title: str
+
+
+class AtomHealthResponse(BaseModel):
+    """Response from GET /atoms/health."""
+
+    last_ingestion_date: Optional[str] = None
+    last_updated_date: Optional[str] = None
+    recency_buckets: dict[str, int] = {}
+    pending_count: int
+    unquantified_count: int
+    zero_selection_count: int
+    retired_count: int
+    coverage_gaps: list[CoverageGap] = []
+
+
+class CreateAtomRequest(BaseModel):
+    """Request body for POST /atoms."""
+
+    atom_type: str = Field(..., min_length=1)
+    text_canonical: str = Field(..., min_length=1)
+    role_id: Optional[str] = None
+    tags: Optional[list[str]] = None
+
+
+class CreateAtomResponse(BaseModel):
+    """Response from POST /atoms."""
+
+    atom_id: str
+    atom_type: str
+    text_canonical: str
+    review_status: str
+    created_at: str
+
+
+class RetireAtomRequest(BaseModel):
+    """Request body for PATCH /atoms/{atom_id}/retire."""
+
+    reason: Optional[str] = None
+
+
+class RetireAtomResponse(BaseModel):
+    """Response from PATCH /atoms/{atom_id}/retire."""
+
+    atom_id: str
+    retirement_status: str
+    retirement_reason: Optional[str] = None
+    text_canonical_preview: str
+    updated_at: str

@@ -74,6 +74,7 @@ def build_embeddings(
 
     rows = conn.execute(
         "SELECT atom_id, text_canonical FROM atoms WHERE review_status = 'accepted'"
+        " AND (retirement_status IS NULL)"
     ).fetchall()
 
     total = len(rows)

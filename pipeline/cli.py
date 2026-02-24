@@ -123,7 +123,12 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     Invokes the JD analyzer LLM prompt against the specified application,
     validates output, writes a draft analysis record, then presents the
     analysis at HITL Gate A for user confirmation before proceeding.
+
+    Supports ``--async`` to run analysis in a background subprocess and
+    ``--status <task_id>`` to poll the progress of a background analysis.
     """
+    import json
+    import subprocess
     from pathlib import Path
 
     from pydantic import ValidationError
@@ -139,7 +144,7 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     _add_common_args(parser)
     parser.add_argument(
         "--application_id",
-        required=True,
+        default=None,
         help="UUID of the captured application to analyze.",
     )
     parser.add_argument(
@@ -149,9 +154,34 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         help="Skip HITL Gate A, auto-confirm the analysis.",
     )
     parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass LLM cache (always invoke LLM, do not read or write cache).",
+    )
+    parser.add_argument(
+        "--clear-cache",
+        action="store_true",
+        default=False,
+        help="Delete all cache entries before proceeding with analysis.",
+    )
+    parser.add_argument(
         "--db",
         default=None,
         help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    parser.add_argument(
+        "--async",
+        dest="async_mode",
+        action="store_true",
+        default=False,
+        help="Run analysis in background subprocess and return immediately.",
+    )
+    parser.add_argument(
+        "--status",
+        default=None,
+        metavar="TASK_ID",
+        help="Poll the status of a background analysis task by task_id.",
     )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)
@@ -159,18 +189,98 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     settings = Settings()
     db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
 
+    # --- Status polling mode ---
+    if args.status:
+        from pipeline.db.migrator import get_connection, run_migrations
+
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        run_migrations(str(db_path))
+        conn = get_connection(str(db_path))
+        try:
+            from server.tasks import get_task
+
+            task = get_task(conn, args.status)
+            if task is None:
+                print(f"Error: Task not found: {args.status}", file=sys.stderr)
+                sys.exit(1)
+
+            status = task["status"]
+            print(status)
+
+            if status == "completed" and task.get("result_json"):
+                result_data = task["result_json"]
+                if isinstance(result_data, str):
+                    result_data = json.loads(result_data)
+                summary = result_data.get("role_summary", "")
+                app_id = result_data.get("application_id", "")
+                version = result_data.get("analysis_version", "")
+                if summary:
+                    print(f"Application: {app_id}")
+                    print(f"Summary: {summary}")
+                    print(f"Version: {version}")
+            elif status == "failed" and task.get("result_json"):
+                result_data = task["result_json"]
+                if isinstance(result_data, str):
+                    result_data = json.loads(result_data)
+                error = result_data.get("error", "Unknown error")
+                print(f"Error: {error}")
+        finally:
+            conn.close()
+        return
+
+    # --- Require application_id for analysis modes ---
+    if not args.application_id:
+        parser.error("--application_id is required unless --status is used")
+
     from pipeline.db.migrator import get_connection, run_migrations
 
     db_path.parent.mkdir(parents=True, exist_ok=True)
     run_migrations(str(db_path))
+
+    # --- Async mode ---
+    if args.async_mode:
+        conn = get_connection(str(db_path))
+        try:
+            from server.tasks import create_task
+
+            task_id = create_task(conn, "analyze_jd", params={
+                "application_id": args.application_id,
+            })
+        finally:
+            conn.close()
+
+        subprocess.Popen(
+            [
+                sys.executable, "-m", "pipeline.analyzer",
+                "--task-id", task_id,
+                "--application-id", args.application_id,
+                "--db", str(db_path),
+            ],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+        print(task_id)
+        return
+
+    # --- Synchronous mode (existing behavior) ---
     conn = get_connection(str(db_path))
 
     try:
+        # Handle --clear-cache: delete all cache entries before proceeding
+        if args.clear_cache:
+            conn.execute("DELETE FROM cache")
+            conn.commit()
+            logging.info("Cache cleared.")
+
         import pipeline.analyzer as analyzer
         import pipeline.hitl as hitl
 
         try:
-            analysis = analyzer.analyze_jd(conn, args.application_id, claude_cli=None)
+            analysis = analyzer.analyze_jd(
+                conn, args.application_id, claude_cli=None, no_cache=args.no_cache
+            )
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
@@ -195,12 +305,13 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         result = hitl.display_analysis(
             analysis,
             application,
+            conn=conn,
             skip_hitl=args.skip_hitl,
             input_fn=sys.stdin,
             output_fn=sys.stdout,
         )
 
-        if result == hitl.HITLResult.aborted:
+        if result == hitl.HITLResult.ABORTED:
             print("Analysis aborted. No changes committed.")
             sys.exit(0)
         else:
@@ -239,6 +350,18 @@ def generate_assets(argv: list[str] | None = None) -> None:
         help="Non-interactive mode. Auto-confirms all HITL gates.",
     )
     parser.add_argument(
+        "--skip-checklist",
+        action="store_true",
+        default=False,
+        help="Skip the pre-application checklist.",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass LLM cache (always invoke LLM, do not read or write cache).",
+    )
+    parser.add_argument(
         "--db",
         default=None,
         help="Path to SQLite database (default: ./data/pipeline.db)",
@@ -263,6 +386,7 @@ def generate_assets(argv: list[str] | None = None) -> None:
                 conn,
                 args.application_id,
                 skip_hitl=args.skip_hitl,
+                skip_checklist=args.skip_checklist,
                 claude_cli=None,
             )
         except ValueError as e:
@@ -927,6 +1051,64 @@ def pin_prompts_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def retire_atom_cli(argv: list[str] | None = None) -> None:
+    """Retire an atom so it is excluded from future retrieval."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="retire-atom",
+        description="Retire an atom so it is excluded from future retrieval. "
+        "Retirement preserves provenance and historical run data.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--atom-id",
+        required=True,
+        help="UUID of the atom to retire.",
+    )
+    parser.add_argument(
+        "--reason",
+        default=None,
+        help="Optional reason for retirement.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import retire_atom
+
+        try:
+            retire_atom(conn, args.atom_id, reason=args.reason)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        row = conn.execute(
+            "SELECT text_canonical FROM atoms WHERE atom_id = ?",
+            (args.atom_id,),
+        ).fetchone()
+        text_preview = (row[0][:80] + "...") if row and len(row[0]) > 80 else (row[0] if row else "")
+        print(f"Atom {args.atom_id} retired: {text_preview}")
+    finally:
+        conn.close()
+
+
 def build_embeddings_cli(argv: list[str] | None = None) -> None:
     """Compute semantic embeddings for all accepted atoms.
 
@@ -978,6 +1160,483 @@ def build_embeddings_cli(argv: list[str] | None = None) -> None:
             f"refreshed: {summary['refreshed']}, "
             f"skipped: {summary['skipped']}"
         )
+    finally:
+        conn.close()
+
+
+def status_cli(argv: list[str] | None = None) -> None:
+    """Display a summary dashboard of the job search pipeline state."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="status",
+        description="Display a summary dashboard of application status, "
+        "recency metrics, lint scores, and items needing attention.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.dashboard import dashboard_summary, format_dashboard
+
+        summary = dashboard_summary(conn)
+        print(format_dashboard(summary))
+    finally:
+        conn.close()
+
+
+def insights_cli(argv: list[str] | None = None) -> None:
+    """Display aggregated insights: lint score trends, atom freshness, and analytics."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="insights",
+        description="Display aggregated insights: lint score trends, atom freshness, "
+        "company history, atom usage, and archetype distribution.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.insights import compile_insights, format_insights
+
+        data = compile_insights(conn)
+        print(format_insights(data))
+    finally:
+        conn.close()
+
+
+def search_cli(argv: list[str] | None = None) -> None:
+    """Search application history by company, role, status, date range, or atom."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+    from pipeline.search import VALID_STATUSES
+
+    parser = argparse.ArgumentParser(
+        prog="search",
+        description="Search application history by company, role, status, "
+        "date range, or atom used.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--company",
+        default=None,
+        help="Filter by company name (case-insensitive substring match).",
+    )
+    parser.add_argument(
+        "--role",
+        default=None,
+        help="Filter by job title (case-insensitive substring match).",
+    )
+    parser.add_argument(
+        "--status",
+        default=None,
+        choices=sorted(VALID_STATUSES),
+        help="Filter by application status.",
+    )
+    parser.add_argument(
+        "--since",
+        default=None,
+        help="Filter applications captured on or after this date (YYYY-MM-DD).",
+    )
+    parser.add_argument(
+        "--until",
+        default=None,
+        help="Filter applications captured on or before this date (YYYY-MM-DD).",
+    )
+    parser.add_argument(
+        "--atom",
+        default=None,
+        help="Filter by atom ID (find applications whose runs selected this atom).",
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=50,
+        help="Maximum number of results (default: 50).",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.search import format_search_results, search_applications
+
+        results = search_applications(
+            conn,
+            company=args.company,
+            role=args.role,
+            status=args.status,
+            since=args.since,
+            until=args.until,
+            atom_id=args.atom,
+            limit=args.limit,
+        )
+        print(format_search_results(results))
+    finally:
+        conn.close()
+
+
+def atom_health_cli(argv: list[str] | None = None) -> None:
+    """Display a health report for the atom database."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="atom-health",
+        description="Display a health report for the atom database: "
+        "freshness, coverage gaps, and quality metrics.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_health import atom_health_report, format_health_report
+
+        report = atom_health_report(conn)
+        print(format_health_report(report))
+    finally:
+        conn.close()
+
+
+_VALID_FEEDBACK_SOURCES = (
+    "recruiter",
+    "interviewer",
+    "rejection_email",
+    "self_assessment",
+    "other",
+)
+
+
+def _record_status_update(
+    conn,
+    application_id: str,
+    new_status: str,
+    old_status: str,
+    *,
+    note: str | None = None,
+    feedback: str | None = None,
+    feedback_source: str = "other",
+    now: str | None = None,
+) -> None:
+    """Record a status transition (and optional feedback) in a single transaction.
+
+    Inserts a row into ``application_status_history`` and, when ``feedback`` is
+    provided, into ``application_feedback`` as well.  All writes are atomic: if
+    any insert fails the entire transaction is rolled back.
+
+    Raises:
+        sqlite3.Error: on any database error (caller receives clean state).
+    """
+    import uuid
+    from datetime import datetime, timezone
+
+    if now is None:
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    try:
+        conn.execute(
+            "UPDATE applications SET status = ? WHERE application_id = ?",
+            (new_status, application_id),
+        )
+        conn.execute(
+            "INSERT INTO application_status_history "
+            "(application_id, old_status, new_status, changed_at, changed_by, note) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (application_id, old_status, new_status, now, "user", note),
+        )
+        if feedback is not None:
+            feedback_id = str(uuid.uuid4())
+            conn.execute(
+                "INSERT INTO application_feedback "
+                "(feedback_id, application_id, feedback_text, feedback_source, recorded_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (feedback_id, application_id, feedback, feedback_source, now),
+            )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
+def update_status_cli(argv: list[str] | None = None) -> None:
+    """Record a status transition for an application, with optional feedback.
+
+    Updates the application status, writes a history record, and (when
+    ``--feedback`` is provided) inserts a row into ``application_feedback``.
+    All three writes are atomic: a failure in any one rolls back the others.
+    """
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="update-status",
+        description="Record a status transition for an application. "
+        "Optionally capture recruiter or interviewer feedback alongside "
+        "the status change.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--application-id",
+        required=True,
+        dest="application_id",
+        help="UUID of the application to update.",
+    )
+    parser.add_argument(
+        "--status",
+        required=True,
+        choices=["captured", "drafted", "applied", "interviewing", "rejected", "offer"],
+        help="New status value for the application.",
+    )
+    parser.add_argument(
+        "--note",
+        default=None,
+        help="Optional free-text note recorded alongside the status transition.",
+    )
+    parser.add_argument(
+        "--feedback",
+        default=None,
+        help="Recruiter or interviewer feedback text to record.",
+    )
+    parser.add_argument(
+        "--feedback-source",
+        default=None,
+        dest="feedback_source",
+        choices=list(_VALID_FEEDBACK_SOURCES),
+        help=(
+            "Source of the feedback. One of: "
+            + ", ".join(_VALID_FEEDBACK_SOURCES)
+            + ". Defaults to 'other' when --feedback is provided."
+        ),
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    # --feedback requires --status (always true now since --status is required)
+    feedback_source = args.feedback_source if args.feedback_source else "other"
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        row = conn.execute(
+            "SELECT status FROM applications WHERE application_id = ?",
+            (args.application_id,),
+        ).fetchone()
+
+        if row is None:
+            print(f"Error: Application not found: {args.application_id}", file=sys.stderr)
+            sys.exit(1)
+
+        old_status = row[0]
+
+        _record_status_update(
+            conn,
+            args.application_id,
+            args.status,
+            old_status,
+            note=args.note,
+            feedback=args.feedback,
+            feedback_source=feedback_source,
+        )
+
+        print(f"Status updated: {args.application_id} -> {args.status}")
+        if args.feedback:
+            print(f"Feedback recorded ({feedback_source})")
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
+def retire_atom_cli(argv: list[str] | None = None) -> None:
+    """Retire an atom, excluding it from future retrieval."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="retire-atom",
+        description="Retire an atom so it is excluded from retrieval. "
+        "Historical run data and provenance are preserved.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--atom-id",
+        required=True,
+        dest="atom_id",
+        help="UUID of the atom to retire",
+    )
+    parser.add_argument(
+        "--reason",
+        default=None,
+        help="Optional human-readable reason for retirement",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import retire_atom
+
+        # Fetch text preview before retiring
+        row = conn.execute(
+            "SELECT text_canonical FROM atoms WHERE atom_id = ?",
+            (args.atom_id,),
+        ).fetchone()
+        if row is None:
+            print(f"Error: Atom not found: {args.atom_id}", file=sys.stderr)
+            sys.exit(1)
+
+        text_preview = row[0][:80] if row[0] else ""
+        retire_atom(conn, args.atom_id, reason=args.reason)
+        print(f"Atom {args.atom_id} retired: {text_preview}...")
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+    finally:
+        conn.close()
+
+
+def diff_runs_cli(argv: list[str] | None = None) -> None:
+    """Compare two pipeline runs for the same application and display a diff."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="diff-runs",
+        description="Compare two pipeline runs for the same application, "
+        "showing atom selection changes, rank changes, and lint score deltas.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--baseline",
+        required=True,
+        help="Baseline run ID.",
+    )
+    parser.add_argument(
+        "--current",
+        required=True,
+        help="Current run ID to compare against the baseline.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.diff import diff_runs, format_run_diff
+
+        try:
+            diff = diff_runs(conn, args.baseline, args.current)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        print(format_run_diff(diff))
     finally:
         conn.close()
 

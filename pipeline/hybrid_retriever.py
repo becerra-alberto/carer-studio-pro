@@ -18,12 +18,187 @@ application_analysis but writes nothing.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import sqlite3
+import threading
 
 import numpy as np
 
 from pipeline.retriever import ScoredAtom, _tokenize_must_have, rank_atoms
+
+
+# ---------------------------------------------------------------------------
+# Warm embedding index — session-persistent model + matrix caching (Story 14.4)
+# ---------------------------------------------------------------------------
+
+
+class _WarmIndex:
+    """Module-level singleton caching the SentenceTransformer model and
+    pre-built embedding matrix for fast repeated retrieval within a session.
+
+    Caches:
+      1. The ``SentenceTransformer("all-MiniLM-L6-v2")`` model instance.
+      2. A numpy matrix of all accepted, non-retired atom embeddings ``[N, 384]``.
+      3. A generation marker (``MAX(generated_at)``) and atom count used for
+         staleness detection.
+
+    Controlled by the ``CARER_WARM_INDEX`` env var (default ``"1"``).
+    Set to ``"0"`` to disable caching (cold load every call).
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.model: object | None = None
+        self.atom_ids: list[str] = []
+        self.matrix: np.ndarray | None = None
+        self.atom_meta: list[dict] = []
+        self.generation_marker: str | None = None
+        self.atom_count: int = 0
+        self._initialized: bool = False
+
+    # ------------------------------------------------------------------
+    # Public API
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def is_enabled() -> bool:
+        return os.environ.get("CARER_WARM_INDEX", "1") != "0"
+
+    def ensure_warm(self, conn: sqlite3.Connection) -> None:
+        """Load or validate the warm index.  No-op when disabled."""
+        if not self.is_enabled():
+            return
+        with self._lock:
+            if not self._initialized:
+                self._load(conn)
+                return
+            if self._check_stale(conn):
+                self._load(conn)
+
+    def get_semantic_candidates(
+        self, query_embedding: np.ndarray, top_k: int
+    ) -> list[ScoredAtom]:
+        """Return top-*k* atoms from the cached matrix by cosine similarity."""
+        if self.matrix is None or len(self.atom_ids) == 0:
+            return []
+
+        query_norm = float(np.linalg.norm(query_embedding))
+        if query_norm == 0.0:
+            return []
+
+        norms = np.linalg.norm(self.matrix, axis=1)
+        dots = self.matrix @ query_embedding
+        denominators = norms * query_norm
+        similarities = np.where(denominators > 0, dots / denominators, 0.0)
+
+        n = len(similarities)
+        if n <= top_k:
+            top_indices = np.argsort(-similarities)
+        else:
+            top_indices = np.argpartition(-similarities, top_k)[:top_k]
+            top_indices = top_indices[np.argsort(-similarities[top_indices])]
+
+        result: list[ScoredAtom] = []
+        for idx in top_indices:
+            meta = self.atom_meta[idx]
+            domain_tags = json.loads(meta["domain_tags_raw"]) if meta["domain_tags_raw"] else []
+            tool_tags = json.loads(meta["tool_tags_raw"]) if meta["tool_tags_raw"] else []
+            result.append(
+                ScoredAtom(
+                    atom_id=self.atom_ids[idx],
+                    atom_type=meta["atom_type"],
+                    text_canonical=meta["text_canonical"],
+                    role_id=meta["role_id"],
+                    domain_tags=domain_tags,
+                    tool_tags=tool_tags,
+                    strength_score=meta["strength_score"],
+                    semantic_similarity_score=float(similarities[idx]),
+                )
+            )
+        return result
+
+    def invalidate(self) -> None:
+        """Clear all cached state (used by tests)."""
+        with self._lock:
+            self.model = None
+            self.matrix = None
+            self.atom_ids = []
+            self.atom_meta = []
+            self.generation_marker = None
+            self.atom_count = 0
+            self._initialized = False
+
+    # ------------------------------------------------------------------
+    # Internal helpers
+    # ------------------------------------------------------------------
+
+    def _check_stale(self, conn: sqlite3.Connection) -> bool:
+        """Single-query staleness check: generation marker + atom count."""
+        row = conn.execute(
+            "SELECT "
+            "(SELECT MAX(generated_at) FROM atom_embeddings), "
+            "(SELECT COUNT(*) FROM atom_embeddings ae "
+            " JOIN atoms a ON ae.atom_id = a.atom_id "
+            " WHERE a.review_status = 'accepted' "
+            " AND (a.retirement_status IS NULL))"
+        ).fetchone()
+        current_gen = row[0] if row else None
+        current_count = row[1] if row else 0
+        return current_gen != self.generation_marker or current_count != self.atom_count
+
+    def _load(self, conn: sqlite3.Connection) -> None:
+        """Full reload: model + embedding matrix + metadata."""
+        from sentence_transformers import SentenceTransformer
+
+        self.model = SentenceTransformer("all-MiniLM-L6-v2")
+
+        rows = conn.execute(
+            """
+            SELECT ae.atom_id, ae.embedding,
+                   a.atom_type, a.text_canonical, a.domain_tags, a.tool_tags,
+                   a.role_id, a.strength_score
+            FROM atom_embeddings ae
+            JOIN atoms a ON ae.atom_id = a.atom_id
+            WHERE a.review_status = 'accepted'
+              AND (a.retirement_status IS NULL)
+            """
+        ).fetchall()
+
+        atom_ids: list[str] = []
+        embeddings: list[np.ndarray] = []
+        atom_meta: list[dict] = []
+
+        for row in rows:
+            (
+                atom_id, emb_blob, atom_type, text_canonical,
+                domain_tags_raw, tool_tags_raw, role_id, strength_score,
+            ) = row
+            atom_ids.append(atom_id)
+            embeddings.append(np.frombuffer(emb_blob, dtype=np.float32))
+            atom_meta.append({
+                "atom_type": atom_type,
+                "text_canonical": text_canonical,
+                "domain_tags_raw": domain_tags_raw,
+                "tool_tags_raw": tool_tags_raw,
+                "role_id": role_id,
+                "strength_score": strength_score,
+            })
+
+        self.atom_ids = atom_ids
+        self.matrix = np.vstack(embeddings) if embeddings else None
+        self.atom_meta = atom_meta
+
+        gen_row = conn.execute(
+            "SELECT MAX(generated_at) FROM atom_embeddings"
+        ).fetchone()
+        self.generation_marker = gen_row[0] if gen_row else None
+        self.atom_count = len(atom_ids)
+        self._initialized = True
+
+
+_warm_index = _WarmIndex()
 
 
 # ---------------------------------------------------------------------------
@@ -48,14 +223,20 @@ def _build_query_embedding(analysis: dict) -> np.ndarray:
 
     Concatenates must_haves and keywords into a single text string, then
     generates an embedding using the same model as build_embeddings
-    (all-MiniLM-L6-v2). The embedding is transient and not persisted.
+    (all-MiniLM-L6-v2). Uses the warm index model if available.
     """
-    from sentence_transformers import SentenceTransformer
-
     must_haves = analysis.get("must_haves", [])
     keywords = analysis.get("keywords", [])
     query_text = " ".join(must_haves) + " " + " ".join(keywords)
     query_text = query_text.strip()
+
+    # Warm path: reuse cached model
+    if _warm_index.is_enabled() and _warm_index.model is not None:
+        embedding = _warm_index.model.encode(query_text, convert_to_numpy=True)
+        return embedding.astype(np.float32)
+
+    # Cold path: load model from scratch
+    from sentence_transformers import SentenceTransformer
 
     model = SentenceTransformer("all-MiniLM-L6-v2")
     embedding = model.encode(query_text, convert_to_numpy=True)
@@ -69,9 +250,15 @@ def _semantic_candidates(
 ) -> list[ScoredAtom]:
     """Retrieve top-K atoms by cosine similarity to the query embedding.
 
+    Uses the warm index matrix when available; falls back to a cold DB scan.
     Only considers atoms with review_status='accepted' that have embeddings
     in the atom_embeddings table.
     """
+    # Warm path: use cached embedding matrix
+    if _warm_index.is_enabled() and _warm_index._initialized:
+        return _warm_index.get_semantic_candidates(query_embedding, top_k)
+
+    # Cold path: read all embeddings from DB
     rows = conn.execute(
         """
         SELECT ae.atom_id, ae.embedding,
@@ -80,10 +267,9 @@ def _semantic_candidates(
         FROM atom_embeddings ae
         JOIN atoms a ON ae.atom_id = a.atom_id
         WHERE a.review_status = 'accepted'
+          AND (a.retirement_status IS NULL)
         """
     ).fetchall()
-
-    import json
 
     scored: list[tuple[float, ScoredAtom]] = []
     for row in rows:
@@ -152,6 +338,9 @@ def expand_candidates(
     Returns:
         Deduplicated list of ScoredAtom from both paths.
     """
+    # Ensure warm index is loaded (no-op when CARER_WARM_INDEX=0)
+    _warm_index.ensure_warm(conn)
+
     # Semantic path
     query_embedding = _build_query_embedding(analysis)
     semantic_atoms = _semantic_candidates(conn, query_embedding, top_k)

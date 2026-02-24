@@ -1,16 +1,19 @@
 """Generic LLM invocation wrapper using claude -p subprocess.
 
 Handles prompt loading from /prompts/, variable interpolation, subprocess
-invocation, temp file management, JSON parsing, and audit logging.
+invocation, temp file management, JSON parsing, audit logging, and
+content-hash caching (story 14.3).
 """
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import logging
 import os
 import re
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -77,14 +80,66 @@ def interpolate(template: str, variables: dict[str, str]) -> str:
     return result
 
 
+MODEL_IDENTIFIER = "claude"
+
+
+def compute_cache_key(
+    interpolated_prompt: str,
+    prompt_hash: str,
+    model_id: str = MODEL_IDENTIFIER,
+) -> str:
+    """Compute a deterministic cache key from the interpolated prompt, prompt hash, and model.
+
+    Returns:
+        SHA-256 hex digest of (interpolated_prompt + prompt_hash + model_id).
+    """
+    payload = interpolated_prompt + prompt_hash + model_id
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _cache_lookup(
+    conn: sqlite3.Connection,
+    cache_key: str,
+) -> dict[str, Any] | None:
+    """Look up a cache entry by key. Returns parsed JSON dict or None."""
+    row = conn.execute(
+        "SELECT output_json FROM cache WHERE cache_key = ?",
+        (cache_key,),
+    ).fetchone()
+    if row is not None:
+        return json.loads(row[0])
+    return None
+
+
+def _cache_write(
+    conn: sqlite3.Connection,
+    cache_key: str,
+    output_json: dict[str, Any],
+    prompt_file: str,
+) -> None:
+    """Write a cache entry. Uses INSERT OR REPLACE for idempotency."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    conn.execute(
+        "INSERT OR REPLACE INTO cache (cache_key, output_json, prompt_file, created_at) "
+        "VALUES (?, ?, ?, ?)",
+        (cache_key, json.dumps(output_json), prompt_file, now),
+    )
+    conn.commit()
+
+
 def invoke(
     prompt_name: str,
     variables: dict[str, str],
     *,
     claude_cli: str | None = None,
     json_schema: dict[str, Any] | None = None,
+    conn: sqlite3.Connection | None = None,
+    no_cache: bool = False,
 ) -> dict[str, Any]:
     """Load a prompt, interpolate variables, invoke claude -p, parse JSON output.
+
+    Supports content-hash caching when a DB connection is provided. On cache hit,
+    the LLM subprocess is skipped entirely and the cached result is returned.
 
     Args:
         prompt_name: Filename of the prompt template in prompts/.
@@ -93,6 +148,9 @@ def invoke(
                     env var, falling back to 'claude'.
         json_schema: Optional JSON schema dict. When provided, passed via
                      --json-schema to force structured JSON output from claude.
+        conn: Optional SQLite connection for cache lookup/write. When None,
+              caching is entirely skipped.
+        no_cache: When True, bypass cache (no lookup, no write).
 
     Returns:
         Parsed JSON dict from the LLM response.
@@ -103,6 +161,17 @@ def invoke(
     """
     template, prompt_path, prompt_hash = load_prompt(prompt_name)
     prompt = interpolate(template, variables)
+
+    # --- Cache lookup ---
+    use_cache = conn is not None and not no_cache
+    cache_key = None
+    if use_cache:
+        cache_key = compute_cache_key(prompt, prompt_hash, MODEL_IDENTIFIER)
+        cached = _cache_lookup(conn, cache_key)
+        if cached is not None:
+            logger.info("CACHE_HIT key=%s prompt=%s", cache_key, prompt_name)
+            return cached
+        logger.info("CACHE_MISS key=%s prompt=%s", cache_key, prompt_name)
 
     cli = claude_cli or os.environ.get("CLAUDE_CLI_PATH", "claude")
 
@@ -182,6 +251,10 @@ def invoke(
             raise LLMParseError(
                 f"Failed to parse LLM output as JSON: {exc}"
             ) from exc
+
+        # --- Cache write (only on success, only when caching is active) ---
+        if use_cache and cache_key is not None:
+            _cache_write(conn, cache_key, parsed, prompt_name)
 
         return parsed
 

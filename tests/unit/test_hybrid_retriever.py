@@ -7,6 +7,8 @@ Tests cover:
   Stage 2 (constrained_rerank): determinism (100 runs), coverage maximization
     over raw score, diversity constraint, type balance expansion, tiebreaker
     determinism, and composite score calculation correctness.
+  Warm index (Story 14.4): session-persistent model + matrix caching,
+    staleness detection, retirement-aware invalidation, and disable mode.
 """
 
 from __future__ import annotations
@@ -15,13 +17,14 @@ import hashlib
 import json
 import sqlite3
 import uuid
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 import pytest
 
 from pipeline.hybrid_retriever import (
     _compute_composite_score,
+    _warm_index,
     constrained_rerank,
     cosine_similarity,
     expand_candidates,
@@ -448,6 +451,70 @@ class TestExpandCandidates:
         # Confirm different top_k values yield different semantic contributions
         assert sem_count_3 < sem_count_10
 
+    def test_semantic_candidates_excludes_retired(self, temp_db):
+        """AC5: Retired atoms are excluded from _semantic_candidates results."""
+        from pipeline.hybrid_retriever import _semantic_candidates
+
+        query_vec = _random_unit_vector(384, seed=42)
+
+        # Create 5 atoms with embeddings
+        atom_ids = []
+        for i in range(5):
+            aid = _insert_atom(temp_db, text_canonical=f"Atom {i} text for semantic")
+            blend = 0.8 * query_vec + 0.2 * _random_unit_vector(384, seed=900 + i)
+            blend = blend / np.linalg.norm(blend)
+            _insert_embedding(temp_db, aid, blend)
+            atom_ids.append(aid)
+
+        # Retire one atom
+        retired_id = atom_ids[2]
+        temp_db.execute(
+            "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+            (retired_id,),
+        )
+        temp_db.commit()
+
+        result = _semantic_candidates(temp_db, query_vec, top_k=10)
+
+        result_ids = {a.atom_id for a in result}
+        assert retired_id not in result_ids
+        assert len(result) == 4
+
+    def test_expand_candidates_excludes_retired(self, temp_db):
+        """Retired atoms are excluded from expand_candidates results."""
+        query_vec = _random_unit_vector(384, seed=42)
+
+        # Create 5 atoms with embeddings and keyword overlap
+        atom_ids = []
+        for i in range(5):
+            aid = _insert_atom(
+                temp_db,
+                text_canonical=f"Python aws kubernetes expert {i}",
+            )
+            blend = 0.8 * query_vec + 0.2 * _random_unit_vector(384, seed=950 + i)
+            blend = blend / np.linalg.norm(blend)
+            _insert_embedding(temp_db, aid, blend)
+            atom_ids.append(aid)
+
+        # Retire one atom
+        retired_id = atom_ids[1]
+        temp_db.execute(
+            "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+            (retired_id,),
+        )
+        temp_db.commit()
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "pipeline.hybrid_retriever._build_query_embedding",
+            return_value=query_vec,
+        ):
+            result = expand_candidates(temp_db, analysis, top_k=10)
+
+        result_ids = {a.atom_id for a in result}
+        assert retired_id not in result_ids
+
     def test_strength_score_populated(self, temp_db):
         """Atoms from both paths carry strength_score from the atoms table."""
         query_vec = _random_unit_vector(384, seed=42)
@@ -858,3 +925,261 @@ def test_coverage_with_must_have_matching():
     # atom-data covers "data" (word boundary match), atom-db does not
     # So atom-data should be selected first despite lower composite score
     assert result[0].atom_id == "atom-data"
+
+
+# ---------------------------------------------------------------------------
+# Tests — Warm Embedding Index (Story 14.4)
+# ---------------------------------------------------------------------------
+
+
+class _ConnSpy:
+    """Lightweight connection wrapper that counts execute() calls."""
+
+    def __init__(self, real_conn: sqlite3.Connection):
+        self._conn = real_conn
+        self.execute_calls: list[str] = []
+
+    def execute(self, sql: str, *args, **kwargs):
+        self.execute_calls.append(sql)
+        return self._conn.execute(sql, *args, **kwargs)
+
+    def __getattr__(self, name: str):
+        return getattr(self._conn, name)
+
+
+def _mock_st_factory():
+    """Return a MagicMock that behaves like SentenceTransformer."""
+    mock_model = MagicMock()
+    mock_model.encode.side_effect = lambda text, **kw: _random_unit_vector(384, seed=42)
+    return mock_model
+
+
+NEWER_TS = "2026-02-22T12:00:00+00:00"
+
+
+class TestWarmIndex:
+    """Tests for the _WarmIndex session-persistent caching singleton."""
+
+    @pytest.fixture(autouse=True)
+    def _reset(self):
+        """Invalidate the warm index before and after each test."""
+        _warm_index.invalidate()
+        yield
+        _warm_index.invalidate()
+
+    # ---- AC1: First retrieval loads and caches model + matrix ----
+
+    def test_warm_index_first_load(self, temp_db, monkeypatch):
+        """First expand_candidates call loads model, builds matrix, sets marker."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aids = []
+        for i in range(3):
+            aid = _insert_atom(temp_db, text_canonical=f"Atom text {i}")
+            _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=10 + i))
+            aids.append(aid)
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ) as mock_cls:
+            expand_candidates(temp_db, analysis)
+
+        assert mock_cls.call_count == 1
+        assert _warm_index._initialized is True
+        assert _warm_index.matrix is not None
+        assert _warm_index.matrix.shape == (3, 384)
+        assert _warm_index.generation_marker is not None
+
+    # ---- AC2: Subsequent retrieval reuses cached state ----
+
+    def test_warm_index_reuse(self, temp_db, monkeypatch):
+        """Second call within same session reuses model (no reload)."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aid = _insert_atom(temp_db, text_canonical="Python developer")
+        _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ) as mock_cls:
+            expand_candidates(temp_db, analysis)
+            assert mock_cls.call_count == 1
+
+            expand_candidates(temp_db, analysis)
+            assert mock_cls.call_count == 1  # still 1 — reused
+
+    # ---- AC3: Staleness detection triggers reload ----
+
+    def test_warm_index_invalidation(self, temp_db, monkeypatch):
+        """New embedding with newer generated_at triggers full reload."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aid = _insert_atom(temp_db, text_canonical="Python developer")
+        _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ) as mock_cls:
+            expand_candidates(temp_db, analysis)
+            assert mock_cls.call_count == 1
+
+            # Insert a new atom + embedding with a newer timestamp
+            aid2 = _insert_atom(temp_db, text_canonical="AWS engineer")
+            eid2 = _uuid()
+            text_hash = hashlib.sha256(b"new text").hexdigest()
+            temp_db.execute(
+                """INSERT INTO atom_embeddings
+                   (embedding_id, atom_id, embedding, text_canonical_hash,
+                    model_version, generated_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (
+                    eid2,
+                    aid2,
+                    _random_unit_vector(384, seed=2).tobytes(),
+                    text_hash,
+                    "all-MiniLM-L6-v2",
+                    NEWER_TS,
+                ),
+            )
+            temp_db.commit()
+
+            expand_candidates(temp_db, analysis)
+            assert mock_cls.call_count == 2  # reloaded
+
+    # ---- AC4: CARER_WARM_INDEX=0 disables caching ----
+
+    def test_warm_index_disabled(self, temp_db, monkeypatch):
+        """When CARER_WARM_INDEX=0, model is loaded fresh every call."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+
+        aid = _insert_atom(temp_db, text_canonical="Python developer")
+        _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ) as mock_cls:
+            expand_candidates(temp_db, analysis)
+            expand_candidates(temp_db, analysis)
+            # Cold path in _build_query_embedding loads model each time
+            assert mock_cls.call_count == 2
+
+        # Singleton must NOT retain state
+        assert _warm_index._initialized is False
+
+    # ---- Staleness check query count ----
+
+    def test_warm_index_staleness_check_query(self, temp_db, monkeypatch):
+        """On a warm hit, only a single staleness-check query is executed."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aid = _insert_atom(temp_db, text_canonical="Python developer")
+        _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ):
+            # First call: warm up
+            _warm_index.ensure_warm(temp_db)
+            assert _warm_index._initialized
+
+            # Second call via spy connection
+            spy = _ConnSpy(temp_db)
+            _warm_index.ensure_warm(spy)
+
+            assert len(spy.execute_calls) == 1
+            assert "MAX(generated_at)" in spy.execute_calls[0]
+
+    # ---- Empty embeddings ----
+
+    def test_warm_index_empty_embeddings(self, temp_db, monkeypatch):
+        """When atom_embeddings is empty, expand_candidates returns gracefully."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        # Create atoms with keyword match but no embeddings
+        _insert_atom(temp_db, text_canonical="Python aws kubernetes developer")
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ):
+            result = expand_candidates(temp_db, analysis)
+
+        # No crash; keyword-only candidates may or may not appear
+        assert isinstance(result, list)
+
+    # ---- AC3a: Retirement triggers staleness ----
+
+    def test_warm_index_excludes_retired_atoms(self, temp_db, monkeypatch):
+        """Retiring an atom triggers rebuild; matrix excludes retired atom."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aids = []
+        for i in range(3):
+            aid = _insert_atom(temp_db, text_canonical=f"Atom text {i}")
+            _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=10 + i))
+            aids.append(aid)
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ):
+            expand_candidates(temp_db, analysis)
+            assert _warm_index.matrix.shape[0] == 3
+
+            # Retire one atom
+            temp_db.execute(
+                "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+                (aids[0],),
+            )
+            temp_db.commit()
+
+            expand_candidates(temp_db, analysis)
+            assert _warm_index.matrix.shape[0] == 2
+            assert aids[0] not in _warm_index.atom_ids
+
+    def test_warm_index_retirement_staleness(self, temp_db, monkeypatch):
+        """Retirement (without embedding changes) is detected as stale."""
+        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+
+        aids = []
+        for i in range(3):
+            aid = _insert_atom(temp_db, text_canonical=f"Atom text {i}")
+            _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=10 + i))
+            aids.append(aid)
+
+        analysis = _make_expansion_analysis()
+
+        with patch(
+            "sentence_transformers.SentenceTransformer",
+            return_value=_mock_st_factory(),
+        ) as mock_cls:
+            expand_candidates(temp_db, analysis)
+            assert mock_cls.call_count == 1
+
+            # Retire one atom — does NOT change atom_embeddings.generated_at
+            temp_db.execute(
+                "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+                (aids[0],),
+            )
+            temp_db.commit()
+
+            expand_candidates(temp_db, analysis)
+            # Staleness detected via count change → full reload
+            assert mock_cls.call_count == 2

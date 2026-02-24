@@ -45,6 +45,9 @@ class Settings:
     # Parallelism
     max_workers: int = field(default_factory=lambda: _env_int("CARER_MAX_WORKERS", 4))
 
+    # Warm embedding index (session-persistent model + matrix caching)
+    warm_index: bool = field(default_factory=lambda: _env_bool("CARER_WARM_INDEX", True))
+
     # Lint thresholds
     keyword_coverage_threshold: float = field(
         default_factory=lambda: _env_float("CARER_KEYWORD_COVERAGE_THRESHOLD", 0.70)
@@ -72,6 +75,10 @@ class Settings:
     delivery_base_path: str = field(
         default_factory=lambda: _env("CARER_DELIVERY_BASE_PATH", "~/Documents/JobApps")
     )
+
+    # Phase 4 — Speed & Intelligence
+    warm_index: bool = field(default_factory=lambda: _env_bool("CARER_WARM_INDEX", True))
+    cache_enabled: bool = field(default_factory=lambda: _env_bool("CARER_CACHE_ENABLED", True))
 
     @property
     def db_path_resolved(self) -> Path:

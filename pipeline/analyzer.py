@@ -31,6 +31,7 @@ def analyze_jd(
     *,
     claude_cli: str | None = None,
     skip_hitl: bool = False,
+    no_cache: bool = False,
 ) -> dict[str, Any]:
     """Analyze a captured job description and store a draft analysis record.
 
@@ -93,6 +94,8 @@ def analyze_jd(
         },
         claude_cli=claude_cli,
         json_schema=ApplicationAnalysis.model_json_schema(),
+        conn=conn,
+        no_cache=no_cache,
     )
 
     # --- Step 4: Inject application_id and validate ---
@@ -151,7 +154,7 @@ def analyze_jd(
         analysis_version,
     )
 
-    # --- Step 7: Return the stored record ---
+    # --- Step 8: Return the stored record ---
     return {
         "application_id": str(analysis.application_id),
         "role_archetype": analysis.role_archetype.value,
@@ -167,3 +170,69 @@ def analyze_jd(
         "created_at": now,
         "updated_at": now,
     }
+
+
+def run_async_worker(
+    task_id: str,
+    application_id: str,
+    db_path: str,
+    *,
+    claude_cli: str | None = None,
+) -> None:
+    """Background worker for async JD analysis.
+
+    Opens its own DB connection, runs migrations, performs the analysis,
+    and updates the background_tasks row with the outcome.  Designed to
+    be invoked in a subprocess via ``python -m pipeline.analyzer``.
+
+    Args:
+        task_id: UUID of the background_tasks row to update.
+        application_id: UUID of the application to analyze.
+        db_path: Absolute path to the SQLite database file.
+        claude_cli: Optional path to the claude CLI binary (for testing).
+    """
+    from .db.migrator import get_connection, run_migrations
+    from server.tasks import update_task_status
+
+    run_migrations(db_path)
+    conn = get_connection(db_path)
+    try:
+        update_task_status(conn, task_id, "running")
+
+        result = analyze_jd(conn, application_id, claude_cli=claude_cli)
+
+        update_task_status(conn, task_id, "completed", result={
+            "application_id": result["application_id"],
+            "role_summary": result.get("role_summary", ""),
+            "analysis_version": result.get("analysis_version", ""),
+        })
+    except Exception as e:
+        logger.exception("Async analysis failed for task_id=%s", task_id)
+        try:
+            update_task_status(conn, task_id, "failed", result={"error": str(e)})
+        except Exception:
+            logger.exception("Failed to update task status to failed for task_id=%s", task_id)
+    finally:
+        conn.close()
+
+
+if __name__ == "__main__":
+    import argparse as _argparse
+    import sys as _sys
+
+    _parser = _argparse.ArgumentParser(
+        description="Background worker for async JD analysis.",
+    )
+    _parser.add_argument("--task-id", required=True)
+    _parser.add_argument("--application-id", required=True)
+    _parser.add_argument("--db", required=True)
+    _parser.add_argument("--claude-cli", default=None)
+    _args = _parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
+    run_async_worker(
+        _args.task_id,
+        _args.application_id,
+        _args.db,
+        claude_cli=_args.claude_cli,
+    )

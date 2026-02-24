@@ -363,6 +363,44 @@ def test_blob_roundtrip(migrated_conn):
     assert np.all(np.isfinite(arr))
 
 
+def test_build_embeddings_excludes_retired(migrated_conn):
+    """AC6: build_embeddings skips retired atoms entirely."""
+    from pipeline.embeddings import build_embeddings
+
+    # Insert 5 accepted atoms
+    atom_ids = [_insert_atom(migrated_conn, text=f"Retirement test claim {i}") for i in range(5)]
+
+    # Retire one atom
+    retired_id = atom_ids[2]
+    migrated_conn.execute(
+        "UPDATE atoms SET retirement_status = 'retired' WHERE atom_id = ?",
+        (retired_id,),
+    )
+    migrated_conn.commit()
+
+    summary = build_embeddings(migrated_conn)
+
+    assert summary["total_atoms"] == 4
+    assert summary["new"] == 4
+
+    # No embedding row for the retired atom
+    row = migrated_conn.execute(
+        "SELECT COUNT(*) FROM atom_embeddings WHERE atom_id = ?",
+        (retired_id,),
+    ).fetchone()
+    assert row[0] == 0
+
+    # All other atoms have embeddings
+    for aid in atom_ids:
+        if aid == retired_id:
+            continue
+        row = migrated_conn.execute(
+            "SELECT COUNT(*) FROM atom_embeddings WHERE atom_id = ?",
+            (aid,),
+        ).fetchone()
+        assert row[0] == 1
+
+
 def test_model_version_recorded(migrated_conn):
     """All atom_embeddings rows have model_version = 'all-MiniLM-L6-v2'."""
     from pipeline.embeddings import build_embeddings

@@ -30,10 +30,12 @@ import subprocess
 import sys
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, TextIO
 
+from pipeline.checklist import run_pre_application_checklist
 from pipeline.composer import (
     COVER_LETTER_COMPOSER_PROMPT,
     RESUME_COMPOSER_PROMPT,
@@ -49,6 +51,7 @@ from pipeline.llm import load_prompt
 from pipeline.models.analysis import ApplicationAnalysis
 from pipeline.renderer import render_cover_letter_pdf, render_resume_pdf
 from pipeline.hybrid_retriever import constrained_rerank, expand_candidates
+from pipeline.atom_ops import add_atom
 from pipeline.retriever import ScoredAtom, coverage_checklist, rank_atoms
 
 logger = logging.getLogger(__name__)
@@ -218,7 +221,7 @@ def _display_gate_b(
     for item in coverage:
         status = "COVERED" if item.covered else "MISSING"
         out.write(f"  [{status}] {item.must_have}\n")
-    out.write("\n[C]onfirm  [A]bort > ")
+    out.write("\n[Enter=Confirm]  [A]bort > ")
     if hasattr(out, "flush"):
         out.flush()
 
@@ -293,6 +296,74 @@ def _scored_atoms_to_dicts(atoms: list[ScoredAtom]) -> list[dict[str, Any]]:
     ]
 
 
+def _post_run_atom_capture(
+    conn: sqlite3.Connection,
+    coverage: list[Any],
+    *,
+    skip_hitl: bool = False,
+    input_fn: TextIO | None = None,
+    output_fn: TextIO | None = None,
+) -> int:
+    """Prompt user to capture atoms for uncovered must-haves after a run.
+
+    Advisory only — failures do not affect run status.
+
+    Returns the number of atoms created.
+    """
+    if skip_hitl:
+        return 0
+
+    uncovered = [item for item in coverage if not item.covered]
+    if not uncovered:
+        return 0
+
+    out = output_fn or sys.stdout
+    inp = input_fn or sys.stdin
+
+    out.write(
+        f"{len(uncovered)} must-haves were uncovered. "
+        f"Would you like to add atoms for them now? [y/N]\n"
+    )
+    if hasattr(out, "flush"):
+        out.flush()
+
+    line = inp.readline().strip()
+    if line.lower() != "y":
+        return 0
+
+    created = 0
+    try:
+        for item in uncovered:
+            out.write(f"\nMust-have: {item.must_have}\n")
+            out.write(
+                f"Enter atom text for '{item.must_have}' (or press Enter to skip): "
+            )
+            if hasattr(out, "flush"):
+                out.flush()
+
+            text = inp.readline().strip()
+            if not text:
+                continue
+
+            atom_id = add_atom(
+                conn,
+                atom_type="achievement",
+                text=text,
+                context=f"must_have: {item.must_have}",
+            )
+            out.write(f"Created atom {atom_id} (pending review)\n")
+            created += 1
+    except KeyboardInterrupt:
+        pass
+
+    if created > 0:
+        out.write(
+            f"\nAdded {created} atoms. Run review-atoms to accept them.\n"
+        )
+
+    return created
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -303,6 +374,7 @@ def run_generation_pipeline(
     application_id: str,
     *,
     skip_hitl: bool = False,
+    skip_checklist: bool = False,
     claude_cli: str | None = None,
     settings: Settings | None = None,
     input_fn: TextIO | None = None,
@@ -323,6 +395,7 @@ def run_generation_pipeline(
         conn: Open SQLite connection (caller-provided; must have migrations applied).
         application_id: UUID of the application to generate assets for.
         skip_hitl: If True, auto-confirm all HITL gates (for CI/testing).
+        skip_checklist: If True, skip the pre-application checklist.
         claude_cli: Optional path to the claude CLI binary (for testing).
         settings: Optional Settings instance; defaults to Settings().
         input_fn: Input stream for HITL interaction (default: sys.stdin).
@@ -354,6 +427,30 @@ def run_generation_pipeline(
     model_versions: dict[str, str] = {}
     template_versions: dict[str, str] = {}
     pipeline_version = _get_pipeline_version()
+
+    # -------------------------------------------------------------------------
+    # Stage 0: Pre-application checklist
+    # -------------------------------------------------------------------------
+    proceed = run_pre_application_checklist(
+        conn,
+        application_id,
+        settings,
+        skip_hitl=skip_hitl,
+        skip_checklist=skip_checklist,
+        input_fn=input_fn,
+        output_fn=output_fn,
+    )
+    if not proceed:
+        return {
+            "run_id": None,
+            "status": "aborted",
+            "delivery_directory": None,
+            "timing_breakdown": {},
+            "prompt_versions": {},
+            "model_versions": {},
+            "template_versions": {},
+            "pipeline_version": pipeline_version,
+        }
 
     # -------------------------------------------------------------------------
     # Stage 1: Validate confirmed analysis
@@ -497,33 +594,98 @@ def run_generation_pipeline(
         cl_atoms_dicts = atoms_dicts[:COVER_LETTER_ATOM_COUNT]
 
         # ---------------------------------------------------------------------
-        # Stage 5: Compose resume
+        # Stages 5-6: Compose resume + cover letter (parallel)
         # ---------------------------------------------------------------------
-        current_stage = "composition_resume"
-        t0 = time.monotonic()
-        resume_obj = compose_resume(analysis_dict, atoms_dicts, claude_cli=claude_cli)
-        timing["composition_resume_ms"] = int((time.monotonic() - t0) * 1000)
+        current_stage = "composition"
+        parallel_t0 = time.monotonic()
+
+        def _compose_resume_task():
+            t0 = time.monotonic()
+            obj = compose_resume(analysis_dict, atoms_dicts, claude_cli=claude_cli)
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return obj, elapsed
+
+        def _compose_cover_letter_task():
+            t0 = time.monotonic()
+            obj = compose_cover_letter(
+                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+            )
+            elapsed = int((time.monotonic() - t0) * 1000)
+            return obj, elapsed
+
+        resume_obj = None
+        cl_obj = None
+        resume_error = None
+        cl_error = None
+
+        try:
+            executor = ThreadPoolExecutor(max_workers=2)
+        except Exception:
+            logger.warning(
+                "ThreadPoolExecutor init failed, falling back to sequential"
+            )
+            # Sequential fallback
+            current_stage = "composition_resume"
+            t0 = time.monotonic()
+            resume_obj = compose_resume(
+                analysis_dict, atoms_dicts, claude_cli=claude_cli
+            )
+            timing["composition_resume_ms"] = int(
+                (time.monotonic() - t0) * 1000
+            )
+
+            current_stage = "composition_cover_letter"
+            t0 = time.monotonic()
+            cl_obj = compose_cover_letter(
+                analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
+            )
+            timing["composition_cover_letter_ms"] = int(
+                (time.monotonic() - t0) * 1000
+            )
+
+            timing["composition_parallel_ms"] = int(
+                (time.monotonic() - parallel_t0) * 1000
+            )
+        else:
+            with executor:
+                resume_future = executor.submit(_compose_resume_task)
+                cl_future = executor.submit(_compose_cover_letter_task)
+
+                # Collect both futures — don't short-circuit on first error
+                for future in as_completed([resume_future, cl_future]):
+                    try:
+                        result = future.result()
+                    except Exception as exc:
+                        if future is resume_future:
+                            resume_error = exc
+                        else:
+                            cl_error = exc
+                    else:
+                        if future is resume_future:
+                            resume_obj, timing["composition_resume_ms"] = result
+                        else:
+                            cl_obj, timing["composition_cover_letter_ms"] = result
+
+            timing["composition_parallel_ms"] = int(
+                (time.monotonic() - parallel_t0) * 1000
+            )
+
+            # Surface errors after both futures are collected
+            if resume_error is not None:
+                current_stage = "composition_resume"
+                raise resume_error
+            if cl_error is not None:
+                current_stage = "composition_cover_letter"
+                raise cl_error
 
         resume_dict = resume_obj.model_dump()
+        cl_dict = cl_obj.model_dump()
 
-        # Record prompt and model versions for resume composition
+        # Record prompt and model versions for both compositions
         _, _, resume_prompt_hash = load_prompt(RESUME_COMPOSER_PROMPT)
         prompt_versions[RESUME_COMPOSER_PROMPT] = resume_prompt_hash
         model_versions["resume_composition"] = "claude"
 
-        # ---------------------------------------------------------------------
-        # Stage 6: Compose cover letter
-        # ---------------------------------------------------------------------
-        current_stage = "composition_cover_letter"
-        t0 = time.monotonic()
-        cl_obj = compose_cover_letter(
-            analysis_dict, cl_atoms_dicts, claude_cli=claude_cli
-        )
-        timing["composition_cover_letter_ms"] = int((time.monotonic() - t0) * 1000)
-
-        cl_dict = cl_obj.model_dump()
-
-        # Record prompt and model versions for cover letter composition
         _, _, cl_prompt_hash = load_prompt(COVER_LETTER_COMPOSER_PROMPT)
         prompt_versions[COVER_LETTER_COMPOSER_PROMPT] = cl_prompt_hash
         model_versions["cover_letter_composition"] = "claude"
@@ -705,6 +867,20 @@ def run_generation_pipeline(
         conn.commit()
 
         logger.info("Pipeline run %s completed → %s", run_id, delivery_dir)
+
+        # -------------------------------------------------------------------
+        # Post-run: Atom capture prompt (advisory, non-transactional)
+        # -------------------------------------------------------------------
+        try:
+            _post_run_atom_capture(
+                conn,
+                coverage,
+                skip_hitl=skip_hitl,
+                input_fn=input_fn,
+                output_fn=output_fn,
+            )
+        except Exception:  # noqa: BLE001
+            logger.debug("Post-run atom capture prompt failed", exc_info=True)
 
         return {
             "run_id": run_id,
