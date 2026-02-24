@@ -1118,6 +1118,59 @@ def status_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def diff_runs_cli(argv: list[str] | None = None) -> None:
+    """Compare two pipeline runs for the same application and display a diff."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="diff-runs",
+        description="Compare two pipeline runs for the same application, "
+        "showing atom selection changes, rank changes, and lint score deltas.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--baseline",
+        required=True,
+        help="Baseline run ID.",
+    )
+    parser.add_argument(
+        "--current",
+        required=True,
+        help="Current run ID to compare against the baseline.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.diff import diff_runs, format_run_diff
+
+        try:
+            diff = diff_runs(conn, args.baseline, args.current)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        print(format_run_diff(diff))
+    finally:
+        conn.close()
+
+
 def start_server(argv: list[str] | None = None) -> None:
     """Start the FastAPI local server."""
     parser = argparse.ArgumentParser(
