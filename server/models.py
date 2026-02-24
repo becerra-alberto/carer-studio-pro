@@ -235,3 +235,62 @@ class RegressionDiffResponse(BaseModel):
     changed_prompts: dict[str, dict[str, str]]
     fixtures: list[RegressionDiffFixture]
     summary: dict[str, Any]
+
+
+# ── Module K — Atom Health & Operations models ─────────────────────────────
+
+
+class CoverageGap(BaseModel):
+    """A role with no accepted non-retired atoms."""
+
+    role_id: str
+    company: str
+    title: str
+
+
+class AtomHealthResponse(BaseModel):
+    """Response from GET /atoms/health."""
+
+    last_ingestion_date: Optional[str] = None
+    last_updated_date: Optional[str] = None
+    recency_buckets: dict[str, int] = {}
+    pending_count: int
+    unquantified_count: int
+    zero_selection_count: int
+    retired_count: int
+    coverage_gaps: list[CoverageGap] = []
+
+
+class CreateAtomRequest(BaseModel):
+    """Request body for POST /atoms."""
+
+    atom_type: str = Field(..., min_length=1)
+    text_canonical: str = Field(..., min_length=1)
+    role_id: Optional[str] = None
+    tags: Optional[list[str]] = None
+
+
+class CreateAtomResponse(BaseModel):
+    """Response from POST /atoms."""
+
+    atom_id: str
+    atom_type: str
+    text_canonical: str
+    review_status: str
+    created_at: str
+
+
+class RetireAtomRequest(BaseModel):
+    """Request body for PATCH /atoms/{atom_id}/retire."""
+
+    reason: Optional[str] = None
+
+
+class RetireAtomResponse(BaseModel):
+    """Response from PATCH /atoms/{atom_id}/retire."""
+
+    atom_id: str
+    retirement_status: str
+    retirement_reason: Optional[str] = None
+    text_canonical_preview: str
+    updated_at: str
