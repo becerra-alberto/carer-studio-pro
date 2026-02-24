@@ -1051,6 +1051,64 @@ def pin_prompts_cli(argv: list[str] | None = None) -> None:
         conn.close()
 
 
+def retire_atom_cli(argv: list[str] | None = None) -> None:
+    """Retire an atom so it is excluded from future retrieval."""
+    from pathlib import Path
+
+    from pipeline.config import Settings
+
+    parser = argparse.ArgumentParser(
+        prog="retire-atom",
+        description="Retire an atom so it is excluded from future retrieval. "
+        "Retirement preserves provenance and historical run data.",
+    )
+    _add_common_args(parser)
+    parser.add_argument(
+        "--atom-id",
+        required=True,
+        help="UUID of the atom to retire.",
+    )
+    parser.add_argument(
+        "--reason",
+        default=None,
+        help="Optional reason for retirement.",
+    )
+    parser.add_argument(
+        "--db",
+        default=None,
+        help="Path to SQLite database (default: ./data/pipeline.db)",
+    )
+    args = parser.parse_args(argv)
+    _configure_logging(args.debug)
+
+    settings = Settings()
+    db_path = Path(args.db).expanduser().resolve() if args.db else settings.db_path_resolved
+
+    from pipeline.db.migrator import get_connection, run_migrations
+
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    run_migrations(str(db_path))
+    conn = get_connection(str(db_path))
+
+    try:
+        from pipeline.atom_ops import retire_atom
+
+        try:
+            retire_atom(conn, args.atom_id, reason=args.reason)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            sys.exit(1)
+
+        row = conn.execute(
+            "SELECT text_canonical FROM atoms WHERE atom_id = ?",
+            (args.atom_id,),
+        ).fetchone()
+        text_preview = (row[0][:80] + "...") if row and len(row[0]) > 80 else (row[0] if row else "")
+        print(f"Atom {args.atom_id} retired: {text_preview}")
+    finally:
+        conn.close()
+
+
 def build_embeddings_cli(argv: list[str] | None = None) -> None:
     """Compute semantic embeddings for all accepted atoms.
 
