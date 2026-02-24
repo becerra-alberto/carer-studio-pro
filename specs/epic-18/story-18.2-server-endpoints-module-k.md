@@ -2,7 +2,7 @@
 id: "18.2"
 epic: 18
 title: "Server Endpoints for Module K (Atom Health & Operations)"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium

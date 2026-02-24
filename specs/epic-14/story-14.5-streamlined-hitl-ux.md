@@ -2,7 +2,7 @@
 id: "14.5"
 epic: 14
 title: "Streamlined HITL Gate UX — Enter = Confirm Default"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: small

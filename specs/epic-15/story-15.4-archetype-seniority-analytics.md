@@ -2,7 +2,7 @@
 id: "15.4"
 epic: 15
 title: "Role Archetype + Seniority Analytics"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: small

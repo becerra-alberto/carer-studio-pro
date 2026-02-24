@@ -2,7 +2,7 @@
 id: "17.3"
 epic: 17
 title: "Cross-Run Diff for Real Applications"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

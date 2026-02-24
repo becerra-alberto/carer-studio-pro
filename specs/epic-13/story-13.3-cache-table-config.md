@@ -2,7 +2,7 @@
 id: "13.3"
 epic: 13
 title: "Content Hash Cache Table + Application Feedback Table + Config Settings (Migration 013)"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium

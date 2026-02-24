@@ -2,7 +2,7 @@
 id: "15.3"
 epic: 15
 title: "Company History + Atom Usage Analytics"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

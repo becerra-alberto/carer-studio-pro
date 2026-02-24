@@ -2,7 +2,7 @@
 id: "17.2"
 epic: 17
 title: "Low-Traction Pattern Detection in Insights"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

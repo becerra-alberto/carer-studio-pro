@@ -2,7 +2,7 @@
 id: "15.2"
 epic: 15
 title: "update-status CLI + Status History Tracking"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium

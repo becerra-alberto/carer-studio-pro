@@ -2,7 +2,7 @@
 id: "17.4"
 epic: 17
 title: "Module L Tests"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: small

@@ -2,7 +2,7 @@
 id: "14.3"
 epic: 14
 title: "Content-Hash Caching for Analysis LLM Calls"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium

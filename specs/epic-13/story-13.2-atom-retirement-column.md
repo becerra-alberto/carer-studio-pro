@@ -2,7 +2,7 @@
 id: "13.2"
 epic: 13
 title: "Atom Retirement Column + Retriever Exclusion (Migration 012)"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: large

@@ -2,7 +2,7 @@
 id: "16.3"
 epic: 16
 title: "Edit Atom CLI via $EDITOR"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium

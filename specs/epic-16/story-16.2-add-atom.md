@@ -2,7 +2,7 @@
 id: "16.2"
 epic: 16
 title: "Manual Atom Capture CLI"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: high
 estimation: medium

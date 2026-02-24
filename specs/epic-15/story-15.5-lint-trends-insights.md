@@ -2,7 +2,7 @@
 id: "15.5"
 epic: 15
 title: "Lint Score Trends + insights CLI Command"
-status: pending
+status: done
 source_prd: "tasks/prd-phase4-speed-intelligence.md"
 priority: medium
 estimation: medium
