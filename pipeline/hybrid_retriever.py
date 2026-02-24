@@ -28,6 +28,9 @@ import numpy as np
 
 from pipeline.retriever import ScoredAtom, _tokenize_must_have, rank_atoms
 
+# Bonus applied to enriched atoms during reranking to prefer enriched content.
+ENRICHMENT_BONUS = 0.05
+
 
 # ---------------------------------------------------------------------------
 # Warm embedding index — session-persistent model + matrix caching (Story 14.4)
@@ -308,11 +311,66 @@ def _enrich_keyword_atoms(
     return keyword_atoms
 
 
+def _apply_enrichments(
+    conn: sqlite3.Connection,
+    candidates: list[ScoredAtom],
+) -> list[ScoredAtom]:
+    """Replace text_canonical with enriched text for atoms that have enrichments.
+
+    Queries enriched_atoms for all candidate atom_ids. For enriched atoms,
+    sets text_canonical to enriched_text and raw_text to the original text.
+    Non-enriched atoms are returned unchanged (raw_text remains None).
+
+    Gracefully handles missing enriched_atoms table (pre-015 migration).
+    """
+    import dataclasses
+
+    if not candidates:
+        return candidates
+
+    atom_ids = [a.atom_id for a in candidates]
+    placeholders = ",".join("?" * len(atom_ids))
+
+    try:
+        rows = conn.execute(
+            f"""
+            SELECT atom_id, enriched_text
+            FROM enriched_atoms
+            WHERE atom_id IN ({placeholders})
+            ORDER BY created_at DESC
+            """,
+            atom_ids,
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return candidates
+
+    enriched_by_id: dict[str, str] = {}
+    for atom_id, enriched_text in rows:
+        if atom_id not in enriched_by_id:
+            enriched_by_id[atom_id] = enriched_text
+
+    if not enriched_by_id:
+        return candidates
+
+    result: list[ScoredAtom] = []
+    for atom in candidates:
+        enriched_text = enriched_by_id.get(atom.atom_id)
+        if enriched_text is not None:
+            atom = dataclasses.replace(
+                atom,
+                text_canonical=enriched_text,
+                raw_text=atom.text_canonical,
+            )
+        result.append(atom)
+    return result
+
+
 def expand_candidates(
     conn: sqlite3.Connection,
     analysis: dict,
     *,
     top_k: int = 40,
+    prefer_enriched: bool = True,
 ) -> list[ScoredAtom]:
     """Stage 1 hybrid retrieval: two-path candidate expansion.
 
@@ -330,10 +388,14 @@ def expand_candidates(
     keyword scores of zero. Keyword-only atoms get semantic_similarity_score
     of zero.
 
+    When prefer_enriched=True, atoms with entries in enriched_atoms have their
+    text_canonical replaced with enriched_text and raw_text set to the original.
+
     Args:
         conn: Open SQLite connection with migrations applied.
         analysis: Confirmed analysis dict with must_haves, keywords, rubric.
         top_k: Maximum number of atoms from the semantic path.
+        prefer_enriched: When True, substitute enriched text for enriched atoms.
 
     Returns:
         Deduplicated list of ScoredAtom from both paths.
@@ -396,6 +458,9 @@ def expand_candidates(
         if atom_id not in seen:
             result.append(sem_atom)
             seen.add(atom_id)
+
+    if prefer_enriched:
+        result = _apply_enrichments(conn, result)
 
     return result
 
@@ -527,7 +592,10 @@ def _compute_composite_score(
 
     recency = atom.recency_multiplier
 
-    return round(weighted_sum * recency, 4)
+    score = round(weighted_sum * recency, 4)
+    if atom.raw_text is not None:
+        score = round(score + ENRICHMENT_BONUS, 4)
+    return score
 
 
 # Constrained reranker
