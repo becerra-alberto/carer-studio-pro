@@ -154,6 +154,18 @@ def analyze_jd(argv: list[str] | None = None) -> None:
         help="Skip HITL Gate A, auto-confirm the analysis.",
     )
     parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass LLM cache (always invoke LLM, do not read or write cache).",
+    )
+    parser.add_argument(
+        "--clear-cache",
+        action="store_true",
+        default=False,
+        help="Delete all cache entries before proceeding with analysis.",
+    )
+    parser.add_argument(
         "--db",
         default=None,
         help="Path to SQLite database (default: ./data/pipeline.db)",
@@ -256,11 +268,19 @@ def analyze_jd(argv: list[str] | None = None) -> None:
     conn = get_connection(str(db_path))
 
     try:
+        # Handle --clear-cache: delete all cache entries before proceeding
+        if args.clear_cache:
+            conn.execute("DELETE FROM cache")
+            conn.commit()
+            logging.info("Cache cleared.")
+
         import pipeline.analyzer as analyzer
         import pipeline.hitl as hitl
 
         try:
-            analysis = analyzer.analyze_jd(conn, args.application_id, claude_cli=None)
+            analysis = analyzer.analyze_jd(
+                conn, args.application_id, claude_cli=None, no_cache=args.no_cache
+            )
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             sys.exit(1)
@@ -334,6 +354,12 @@ def generate_assets(argv: list[str] | None = None) -> None:
         action="store_true",
         default=False,
         help="Skip the pre-application checklist.",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        default=False,
+        help="Bypass LLM cache (always invoke LLM, do not read or write cache).",
     )
     parser.add_argument(
         "--db",

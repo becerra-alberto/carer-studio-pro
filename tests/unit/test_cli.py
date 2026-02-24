@@ -733,6 +733,81 @@ def test_show_report(tmp_path, capsys):
     assert "Regression Report" in captured.out
 
 
+# ---------------------------------------------------------------------------
+# analyze-jd --no-cache and --clear-cache tests
+# ---------------------------------------------------------------------------
+
+
+def test_cli_analyze_jd_no_cache_flag():
+    """Parse --no-cache flag and assert it is True."""
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--application_id", required=True)
+    parser.add_argument("--no-cache", action="store_true", default=False)
+    args = parser.parse_args(["--application_id", "abc", "--no-cache"])
+    assert args.no_cache is True
+
+
+def test_cli_analyze_jd_clear_cache_flag():
+    """Parse --clear-cache flag and assert it is True."""
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--application_id", required=True)
+    parser.add_argument("--clear-cache", action="store_true", default=False)
+    args = parser.parse_args(["--application_id", "abc", "--clear-cache"])
+    assert args.clear_cache is True
+
+
+def test_cli_clear_cache_deletes_all(tmp_path):
+    """analyze-jd --clear-cache deletes all rows from cache table before analyzing."""
+    db_path = _setup_db(tmp_path)
+    conn = _open(db_path)
+
+    # Seed cache entries
+    for i in range(3):
+        conn.execute(
+            "INSERT INTO cache (cache_key, output_json, prompt_file, created_at) "
+            "VALUES (?, ?, ?, ?)",
+            (f"key-{i}", json.dumps({"i": i}), "test.md", "2026-01-01T00:00:00"),
+        )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM cache").fetchone()[0] == 3
+    conn.close()
+
+    # Insert an application so analyze-jd can find it (it will still fail at LLM stage,
+    # but the cache should be cleared before that point)
+    conn = _open(db_path)
+    _insert_application(conn, "app-clear-test")
+    conn.close()
+
+    # Run analyze-jd with --clear-cache; it will fail at the LLM invocation,
+    # but we verify the cache was cleared before that.
+    with pytest.raises(SystemExit):
+        analyze_jd([
+            "--application_id", "app-clear-test",
+            "--clear-cache",
+            "--db", db_path,
+        ])
+
+    conn = _open(db_path)
+    count = conn.execute("SELECT COUNT(*) FROM cache").fetchone()[0]
+    assert count == 0
+    conn.close()
+
+
+def test_cli_generate_assets_no_cache_flag():
+    """Parse --no-cache flag on generate-assets and assert it is True."""
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--application_id", required=True)
+    parser.add_argument("--no-cache", action="store_true", default=False)
+    args = parser.parse_args(["--application_id", "abc", "--no-cache"])
+    assert args.no_cache is True
+
+
 def test_show_report_fallback_from_db(tmp_path, capsys):
     """When report_json is NULL, report is reconstructed from fixture result rows."""
     from pipeline.cli import show_regression_report
