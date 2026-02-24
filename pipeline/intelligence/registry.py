@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 _DEFAULT_PROVIDER_TYPE = "claude_subprocess"
 _DEFAULT_MODEL = "haiku"
 
-# The only currently supported provider type.
-_AVAILABLE_PROVIDERS: tuple[str, ...] = ("claude_subprocess",)
+# Supported provider types (including test-only mock).
+_AVAILABLE_PROVIDERS: tuple[str, ...] = ("claude_subprocess", "mock")
 
 
 class ProviderRegistry:
@@ -122,6 +122,9 @@ class ProviderRegistry:
 
     def _stage_config(self, stage: str) -> tuple[str, str]:
         """Read env vars for *stage* and return (provider_type, model)."""
+        # Test mode: route all stages through the mock provider.
+        if os.environ.get("CARER_TEST_MODE", "") == "1":
+            return "mock", "mock"
         provider_env, model_env = env_var_names(stage)
         provider_type = os.environ.get(provider_env, _DEFAULT_PROVIDER_TYPE)
         model = os.environ.get(model_env, _DEFAULT_MODEL)
@@ -161,6 +164,10 @@ class ProviderRegistry:
         if provider_type == "claude_subprocess":
             from pipeline.intelligence.claude_subprocess import ClaudeSubprocessProvider
             return ClaudeSubprocessProvider(model=model)
+
+        if provider_type == "mock":
+            from pipeline.intelligence.mock_provider import MockIntelligenceProvider
+            return MockIntelligenceProvider()
 
         raise ValueError(
             f"Unknown provider type: {provider_type!r}. "
