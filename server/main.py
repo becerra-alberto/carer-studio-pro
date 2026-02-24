@@ -28,16 +28,22 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.responses import JSONResponse
 
 from pipeline.analyzer import analyze_jd
+from pipeline.dashboard import dashboard_summary
 from pipeline.embeddings import build_embeddings
 from pipeline.llm import LLMInvocationError, LLMParseError
 from pipeline.regression import run_regressions
+from pipeline.search import search_applications
+from pipeline.status import update_application_status
 from server.config import ServerConfig
 from server.models import (
     AnalyzeRequest,
     ApplicationAnalysisResponse,
+    ApplicationSearchResponse,
+    ApplicationSearchResult,
     BuildEmbeddingsResponse,
     CaptureRequest,
     CaptureResponse,
+    DashboardResponse,
     EmbeddingsStatusResponse,
     RegressionDiffFixture,
     RegressionDiffResponse,
@@ -55,6 +61,8 @@ from server.models import (
     RunSummary,
     StatusResponse,
     TaskResponse,
+    UpdateStatusRequest,
+    UpdateStatusResponse,
 )
 from server.tasks import create_task, get_task, update_task_status
 
@@ -869,6 +877,88 @@ async def get_regression_diff(
         )
     finally:
         conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Module J — Application Tracker endpoints
+# ---------------------------------------------------------------------------
+
+_ALL_STATUSES = ["captured", "drafted", "applied", "interviewing", "rejected", "offer"]
+
+
+@app.get("/dashboard", response_model=DashboardResponse)
+async def dashboard() -> DashboardResponse:
+    """Return the application tracker status dashboard."""
+    conn = _get_db_connection()
+    try:
+        summary = dashboard_summary(conn)
+    finally:
+        conn.close()
+
+    # Normalise status_counts → applications_by_status, ensuring all statuses present
+    raw_counts: dict[str, int] = summary.get("status_counts", {})
+    applications_by_status = {s: raw_counts.get(s, 0) for s in _ALL_STATUSES}
+
+    return DashboardResponse(
+        applications_by_status=applications_by_status,
+        last_application_at=summary.get("last_application_at"),
+        this_week_count=summary.get("this_week_count", 0),
+        this_month_count=summary.get("this_month_count", 0),
+        avg_lint_score=summary.get("avg_lint_score"),
+        intermediate_state_applications=summary.get("intermediate_state_applications", []),
+    )
+
+
+@app.post("/applications/{application_id}/status", response_model=UpdateStatusResponse)
+async def update_status(
+    application_id: str,
+    payload: UpdateStatusRequest,
+) -> UpdateStatusResponse:
+    """Update an application's status via the state machine."""
+    conn = _get_db_connection()
+    try:
+        result = update_application_status(conn, application_id, payload.status, payload.note)
+    except ValueError as exc:
+        msg = str(exc)
+        if "not found" in msg.lower():
+            raise HTTPException(status_code=404, detail=msg)
+        raise HTTPException(status_code=422, detail=msg)
+    finally:
+        conn.close()
+
+    return UpdateStatusResponse(**result)
+
+
+@app.get("/applications/search", response_model=ApplicationSearchResponse)
+async def search(
+    company: Optional[str] = Query(default=None),
+    role: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    since: Optional[str] = Query(default=None),
+    until: Optional[str] = Query(default=None),
+    atom_id: Optional[str] = Query(default=None),
+    limit: int = Query(default=50, ge=1),
+) -> ApplicationSearchResponse:
+    """Search applications with optional filters."""
+    limit = min(limit, 200)
+
+    conn = _get_db_connection()
+    try:
+        rows = search_applications(
+            conn,
+            company=company,
+            role=role,
+            status=status,
+            since=since,
+            until=until,
+            atom_id=atom_id,
+            limit=limit,
+        )
+    finally:
+        conn.close()
+
+    results = [ApplicationSearchResult(**r) for r in rows]
+    return ApplicationSearchResponse(results=results, total=len(results))
 
 
 # ---------------------------------------------------------------------------
