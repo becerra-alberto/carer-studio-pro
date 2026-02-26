@@ -1,41 +1,80 @@
-# Source: tasks/prd-phase45-intelligence-writing.md
-# Generated: 2026-02-24T12:00:00Z
-# Stories: 1.1, 1.2, 1.3, 1.4, 1.5, 2.1, 2.2, 2.3, 2.4, 2.5, 2.6, 3.1, 3.2, 3.3, 3.4, 4.1, 4.2, 4.3, 4.4, 5.1, 5.2, 5.3
-# Deferred: HTTPAPIProvider, BrowserAutomationProvider, provider comparison benchmarks
+# Source: _PRDs/phase4.6_prd_prompt.md
+# Generated: 2026-02-25T18:00:00Z
+# Stories: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 7.1, 7.2, 7.3, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10, 9.1, 9.2, 9.3, 9.4, 9.5, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.9
+# Deferred: dark mode, Cmd+K palette, drag-and-drop atom reorder, virtualized lists, atom merge, responsive breakpoints, accessibility audit, settings CRUD, atom unretire, feedback endpoints
 
-# Ralph Story Queue — Phase 4.5: Intelligence-Guided Career Writing
+# Ralph Story Queue — Phase 4.6: GUI Foundation, Backend Integration & Provenance Chain
 # Format: ID | Title
 
-# [batch:1] — Intelligence Provider protocol + first adapter (1.2 depends on 1.1 within batch)
-1.1 | IntelligenceProvider Protocol and Data Models
-1.2 | ClaudeSubprocessProvider Adapter
+# [batch:1] — Stale recovery + all 4 migrations (schema available for everything downstream)
+6.5 | Stale Task Recovery
+6.6 | Database Migrations 017-020
 
-# [batch:2] — Registry, config, enrichment models, writing principles (depends on batch 1)
-1.3 | ProviderRegistry and Provider Configuration
-2.1 | Enrichment Data Models and Database Migration
-2.3 | Career Writing Principles Reference Document
+# [batch:2] — CORS + API prefix (server infrastructure for all new endpoints)
+6.1 | CORS Expansion
+6.2 | API Version Prefix
 
-# [batch:3] — CLI/API, scorer, enricher, quality models, provider tests (depends on batch 2)
-1.4 | Intelligence CLI Commands and Status API Endpoints
-1.5 | Intelligence Provider Unit Tests
-2.2 | Atom Scorer Module and Prompt
-2.4 | Enricher Module with Adversarial Review
-4.1 | Quality Gate Data Models
+# [batch:3] — Static files, SSE, independent fixes (no cross-deps within batch)
+6.3 | Static File Serving
+6.4 | SSE Event Bus
+7.2 | Repair Provenance
+9.2 | Composer Provider Framework
+9.3 | Pass Enrichments to Quality Gate
+10.1 | Deliverer Filesystem-Only Refactoring
 
-# [batch:4] — Enrichment CLI, tests, v2 prompts, quality gate module (depends on batch 3)
-2.5 | Enrichment and Scoring CLI Commands
-2.6 | Atom Scorer and Enricher Unit Tests
-3.1 | Resume Composer v2 Prompt
-3.2 | Cover Letter Composer v2 Prompt
-4.2 | Quality Evaluator and Repair Module
+# [batch:4] — Provenance validation + endpoints + enrichment version (depends on batch 1-2)
+7.1 | Provenance Validation
+7.3 | Lint Metric Labels
+8.1 | Application Detail
+8.2 | Atom List (Paginated + Filtered)
+8.4 | Atom Review Actions
+8.5 | Atom Review Queue
+8.6 | Run Output Serving
+8.7 | Analysis Edit
+8.8 | Pagination on Existing List Endpoints
+8.9 | Capture Schema Versioning
+9.4 | Enrichment Version in Selections
 
-# [batch:5] — Composer upgrade, quality gate wiring, API endpoints, tests (depends on batch 4)
-3.3 | Upgrade Composer to Use Enriched Atoms with Raw Fallback
-3.4 | Composer v2 Unit Tests
-4.3 | Wire Quality Gate into Generation Pipeline
-4.4 | Quality Gate Unit Tests
-5.1 | Enrichment and Scoring API Endpoints
+# [batch:5] — Atom detail + strict types (depend on 7.1 and 8.1-8.3)
+8.3 | Atom Detail with Provenance Chain
+8.10 | Strict Type Normalization
 
-# [batch:6] — E2E tests (depends on batch 5)
-5.2 | Enrichment API E2E Tests
-5.3 | Intelligence API E2E Tests
+# [batch:6] — Auto-orchestration + gate modes (core pipeline refactoring)
+9.1 | Pre-Generation Intelligence Check
+10.2 | Pipeline Gate Modes
+
+# [batch:7] — Gate A REST + query/approval endpoints
+10.3 | Gate A Analysis Review via REST
+10.4 | Gate Query and Approval Endpoints
+
+# [batch:8] — Async trigger (needs all gates + endpoints)
+10.5 | Async Generation Trigger
+
+# [batch:9] — Orchestration + HITL e2e tests (validate batches 6-8)
+9.5 | Auto-Orchestration E2E Tests
+10.6 | HITL E2E Tests
+
+# [batch:10] — GUI scaffolding (first frontend code)
+11.1 | GUI Project Scaffolding
+
+# [batch:11] — Shared components, shell, data layer
+11.2 | Shared Component Library
+11.3 | Application Shell
+11.4 | SSE Hook and TanStack Query Integration
+
+# [batch:12] — Dashboard views + application list
+11.5 | Dashboard Summary and Status View
+11.6 | Dashboard Attention and Activity View
+12.1 | Application List (Left Rail)
+
+# [batch:13] — Pipeline UI + gate UIs
+12.2 | Application Detail Header
+12.3 | Pipeline Progress Visualization
+12.4 | Gate A Review UI
+12.5 | Gate B Atom Selection Review UI
+12.6 | Gate C Generation Review UI
+12.7 | Run History
+
+# [batch:14] — Assembly + e2e tests (final integration)
+12.8 | Pipeline View Assembly
+12.9 | GUI E2E Integration Tests
