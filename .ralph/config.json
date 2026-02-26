@@ -10,11 +10,15 @@
   },
   "loop": {
     "max_iterations": 0,
-    "timeout_seconds": 1800,
+    "timeout_seconds": 2400,
     "max_retries": 3
   },
   "validation": {
-    "commands": [],
+    "commands": [
+      "python3 -c 'from server.main import app'",
+      "python3 -c 'from pipeline.generate import run_generation_pipeline'",
+      "ls db/migrations/*.sql | sed 's/.*\\///' | cut -d_ -f1 | sort | uniq -d | grep -q . && echo 'DUPLICATE MIGRATION PREFIX' && exit 1 || true"
+    ],
     "blocked_commands": []
   },
   "claude": {

@@ -16,17 +16,17 @@ As a GUI developer, I want all API endpoints available under `/api/v1/` so that 
 
 ## Technical Context
 
-Currently all 27+ endpoints in `server/main.py` are mounted directly on the `app` object at root paths (e.g., `@app.post("/capture")`, `@app.get("/status")`). The Chrome extension calls these root paths and must not be broken.
+Endpoints have already been decomposed from a monolithic `server/main.py` into domain router modules under `server/routers/` (applications, atoms, intelligence, runs, system). Each module defines a `router = APIRouter(tags=["domain"])`. The Chrome extension calls root paths and must not be broken.
 
 Implementation strategy:
 
-1. Create an `APIRouter` with `prefix="/api/v1"` in `server/main.py`.
-2. Move all endpoint function decorators to the versioned router: `@v1_router.post("/capture")`, `@v1_router.get("/status")`, etc.
-3. Include the versioned router: `app.include_router(v1_router)`.
-4. Create a second `APIRouter` with no prefix (the "compat router") that mounts the same handler functions with the same root paths: `@compat_router.post("/capture")`, `@compat_router.get("/status")`, etc.
-5. Include the compat router: `app.include_router(compat_router)`.
+1. Create a `v1_router = APIRouter(prefix="/api/v1")` in `server/main.py`.
+2. Include all existing domain routers into `v1_router` (they already define their paths without prefix): `v1_router.include_router(applications.router)`, etc.
+3. Include `v1_router` into `app`: `app.include_router(v1_router)`.
+4. Create a `compat_router = APIRouter()` (no prefix) that includes the same domain routers.
+5. Include `compat_router` into `app`: `app.include_router(compat_router)`.
 
-Both routers call the same underlying handler functions. This keeps a single implementation per endpoint with two URL paths. The `response_model` and `status_code` decorators are identical on both routers.
+Both meta-routers delegate to the same domain router modules. This keeps a single implementation per endpoint with two URL paths.
 
 All existing endpoints must be accessible at both `/{path}` and `/api/v1/{path}`:
 - `POST /capture` and `POST /api/v1/capture`
@@ -95,4 +95,4 @@ The versioned router is the canonical path for all new endpoints added in Phase 
 - Extend existing Playwright tests (`tests/e2e/test_phase1_api.py`, `tests/e2e/test_phase2_endpoints.py`) to verify at least one representative endpoint works at the `/api/v1/` path. Full dual-path coverage is a regression concern, not a blocking e2e requirement.
 
 ## Files to Create/Modify
-- `server/main.py` — Extract endpoint handlers into shared functions, create `v1_router` with `/api/v1` prefix and `compat_router` with no prefix, include both in `app` (modify)
+- `server/main.py` — Create `v1_router` with `/api/v1` prefix and `compat_router` with no prefix, include all domain routers from `server/routers/` into both, include both meta-routers in `app` (modify)

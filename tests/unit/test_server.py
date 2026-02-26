@@ -55,8 +55,10 @@ def client(tmp_db):
     # Re-import to pick up patched env vars
     import importlib
     import server.config
+    import server.deps
     import server.main
     importlib.reload(server.config)
+    importlib.reload(server.deps)
     importlib.reload(server.main)
     from server.main import app
 
@@ -479,7 +481,7 @@ class TestPostAnalyze:
         app_id = str(uuid.uuid4())
         _insert_application(tmp_db, app_id)
 
-        with patch("server.main.analyze_jd", side_effect=_make_fake_analyze_jd(tmp_db, app_id)):
+        with patch("server.routers.applications.analyze_jd", side_effect=_make_fake_analyze_jd(tmp_db, app_id)):
             resp = client.post("/analyze", json={"application_id": app_id})
 
         assert resp.status_code == 200
@@ -520,7 +522,7 @@ class TestPostAnalyze:
         app_id = str(uuid.uuid4())
         _insert_application(tmp_db, app_id)
 
-        with patch("server.main.analyze_jd", side_effect=LLMInvocationError("subprocess failed")):
+        with patch("server.routers.applications.analyze_jd", side_effect=LLMInvocationError("subprocess failed")):
             resp = client.post("/analyze", json={"application_id": app_id})
 
         assert resp.status_code == 500
@@ -1011,7 +1013,7 @@ class TestGetTask:
 class TestPostEmbeddingsBuild:
     def test_build_endpoint_returns_task_id(self, client, tmp_db):
         """POST /embeddings/build returns 202 with task_id and status='pending'."""
-        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+        with patch("server.routers.system.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
             resp = client.post("/embeddings/build")
 
         assert resp.status_code == 202
@@ -1032,7 +1034,7 @@ class TestPostEmbeddingsBuild:
 
     def test_build_endpoint_empty_body(self, client, tmp_db):
         """POST /embeddings/build with empty JSON body works."""
-        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+        with patch("server.routers.system.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
             resp = client.post("/embeddings/build", json={})
 
         assert resp.status_code == 202
@@ -1151,7 +1153,7 @@ class TestBackgroundTaskCompletion:
         """Trigger POST /embeddings/build, wait for background task, assert DB row updated to completed."""
         build_result = {"total_atoms": 3, "new": 2, "refreshed": 1, "skipped": 0}
 
-        with patch("server.main.build_embeddings", return_value=build_result):
+        with patch("server.routers.system.build_embeddings", return_value=build_result):
             resp = client.post("/embeddings/build")
 
         assert resp.status_code == 202
@@ -1175,7 +1177,7 @@ class TestBackgroundTaskCompletion:
 
     def test_background_task_failure(self, client, tmp_db):
         """build_embeddings raises exception → task status='failed' with error in result_json."""
-        with patch("server.main.build_embeddings", side_effect=RuntimeError("Model load failed")):
+        with patch("server.routers.system.build_embeddings", side_effect=RuntimeError("Model load failed")):
             resp = client.post("/embeddings/build")
 
         assert resp.status_code == 202
@@ -1225,7 +1227,7 @@ class TestNewEndpointResponseModelsValidate:
         from server.models import BuildEmbeddingsResponse, EmbeddingsStatusResponse, TaskResponse
 
         # POST /embeddings/build
-        with patch("server.main.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
+        with patch("server.routers.system.build_embeddings", return_value={"total_atoms": 0, "new": 0, "refreshed": 0, "skipped": 0}):
             resp = client.post("/embeddings/build")
         assert resp.status_code == 202
         BuildEmbeddingsResponse(**resp.json())
@@ -1357,7 +1359,7 @@ class TestPostRegressionsRun:
             "fixture_results": [],
             "mode": "mock",
         }
-        with patch("server.main.run_regressions", return_value=mock_result):
+        with patch("server.routers.system.run_regressions", return_value=mock_result):
             resp = client.post("/regressions/run", json={})
 
         assert resp.status_code == 202
@@ -1386,7 +1388,7 @@ class TestPostRegressionsRun:
             "fixture_results": [],
             "mode": "mock",
         }
-        with patch("server.main.run_regressions", return_value=mock_result):
+        with patch("server.routers.system.run_regressions", return_value=mock_result):
             resp = client.post(
                 "/regressions/run",
                 json={"fixture": "senior_data_engineer", "live": False},
@@ -1589,7 +1591,7 @@ class TestRegressionResponseModelsValidate:
             "fixture_results": [],
             "mode": "mock",
         }
-        with patch("server.main.run_regressions", return_value=mock_result):
+        with patch("server.routers.system.run_regressions", return_value=mock_result):
             resp = client.post("/regressions/run", json={})
         assert resp.status_code == 202
         RegressionRunResponse(**resp.json())

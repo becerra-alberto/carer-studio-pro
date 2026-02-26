@@ -40,7 +40,7 @@ New table for HITL checkpoint-resume (Epic 2). Stores serialized pipeline state 
 
 Adds `enrichment_version` column to `run_selections` to record which version of the enriched text was used when an atom was selected for a run. This fixes the provenance gap where old runs could not be reproduced after an atom was re-enriched.
 
-- `INTEGER` type. Nullable for backward compatibility with existing rows (pre-4.6 runs had no enrichment versioning).
+- `TEXT` type. Nullable for backward compatibility with existing rows (pre-4.6 runs had no enrichment versioning). TEXT matches the upstream type: `pipeline/enricher.py` returns `"enricher:{hash16}"` (string), `pipeline/models/enrichment.py` declares `enrichment_version: str`, and `server/models.py` declares `enrichment_version: str`.
 
 ### Migration 019: `provenance_validation`
 
@@ -82,7 +82,7 @@ Two changes:
 ### AC4: Migration 018 adds enrichment_version column
 - **Given** migrations 001-017 applied
 - **When** migration 018 is applied
-- **Then** `run_selections` has an `enrichment_version` column of type INTEGER
+- **Then** `run_selections` has an `enrichment_version` column of type TEXT
 - **And** existing rows have `enrichment_version = NULL` (backward compatible)
 
 ### AC5: Migration 019 adds provenance columns

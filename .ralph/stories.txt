@@ -2,6 +2,7 @@
 # Generated: 2026-02-25T18:00:00Z
 # Stories: 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 7.1, 7.2, 7.3, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6, 8.7, 8.8, 8.9, 8.10, 9.1, 9.2, 9.3, 9.4, 9.5, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6, 11.1, 11.2, 11.3, 11.4, 11.5, 11.6, 12.1, 12.2, 12.3, 12.4, 12.5, 12.6, 12.7, 12.8, 12.9
 # Deferred: dark mode, Cmd+K palette, drag-and-drop atom reorder, virtualized lists, atom merge, responsive breakpoints, accessibility audit, settings CRUD, atom unretire, feedback endpoints
+# Restructured: 2026-02-26 — premortem remediations A1 (split batch 4), A2 (move 9.3), A3 (split batch 6)
 
 # Ralph Story Queue — Phase 4.6: GUI Foundation, Backend Integration & Provenance Chain
 # Format: ID | Title
@@ -14,33 +15,39 @@
 6.1 | CORS Expansion
 6.2 | API Version Prefix
 
-# [batch:3] — Static files, SSE, independent fixes (no cross-deps within batch)
+# [batch:3] — Static files, SSE, provenance, composer, deliverer (no cross-deps within batch)
 6.3 | Static File Serving
 6.4 | SSE Event Bus
 7.2 | Repair Provenance
 9.2 | Composer Provider Framework
-9.3 | Pass Enrichments to Quality Gate
 10.1 | Deliverer Filesystem-Only Refactoring
 
-# [batch:4] — Provenance validation + endpoints + enrichment version (depends on batch 1-2)
+# [batch:4a] — Pipeline-only changes + existing endpoint modifications
 7.1 | Provenance Validation
 7.3 | Lint Metric Labels
-8.1 | Application Detail
-8.2 | Atom List (Paginated + Filtered)
-8.4 | Atom Review Actions
-8.5 | Atom Review Queue
-8.6 | Run Output Serving
-8.7 | Analysis Edit
 8.8 | Pagination on Existing List Endpoints
 8.9 | Capture Schema Versioning
 9.4 | Enrichment Version in Selections
+
+# [batch:4b] — Read endpoints (GET, new handlers in server/routers/)
+8.1 | Application Detail
+8.2 | Atom List (Paginated + Filtered)
+8.6 | Run Output Serving
+
+# [batch:4c] — Mutation endpoints (POST/PATCH, new handlers in server/routers/)
+8.4 | Atom Review Actions
+8.5 | Atom Review Queue
+8.7 | Analysis Edit
 
 # [batch:5] — Atom detail + strict types (depend on 7.1 and 8.1-8.3)
 8.3 | Atom Detail with Provenance Chain
 8.10 | Strict Type Normalization
 
-# [batch:6] — Auto-orchestration + gate modes (core pipeline refactoring)
+# [batch:6a] — Orchestration + enrichment passthrough
 9.1 | Pre-Generation Intelligence Check
+9.3 | Pass Enrichments to Quality Gate
+
+# [batch:6b] — Gate modes (xlarge, runs alone)
 10.2 | Pipeline Gate Modes
 
 # [batch:7] — Gate A REST + query/approval endpoints
