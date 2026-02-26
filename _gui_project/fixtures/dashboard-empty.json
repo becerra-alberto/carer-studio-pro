@@ -1,0 +1,54 @@
+{
+  "_title": "CSP GUI — Dashboard Empty Fixture",
+  "_description": "Mock data for the Dashboard view in its empty state (zero applications, no atoms ingested). Use to test empty state UI.",
+  "_source": "Matches DashboardResponse + ApplicationSearchResponse + AtomHealthResponse + StatusResponse types in contracts/api-types.ts",
+  "_usage": "Swap in place of dashboard-populated.json to verify empty states render correctly in the prototype.",
+
+  "_section_dashboard": "GET /dashboard — all zeros, nulls for unset timestamps",
+  "dashboard": {
+    "applications_by_status": {
+      "captured": 0,
+      "drafted": 0,
+      "applied": 0,
+      "interviewing": 0,
+      "rejected": 0,
+      "offer": 0
+    },
+    "last_application_at": null,
+    "this_week_count": 0,
+    "this_month_count": 0,
+    "avg_lint_score": null,
+    "intermediate_state_applications": []
+  },
+
+  "_section_search_results": "GET /applications/search — empty results array",
+  "search_results": {
+    "results": [],
+    "total": 0
+  },
+
+  "_section_atoms_health": "GET /atoms/health — no atoms ingested yet",
+  "atoms_health": {
+    "last_ingestion_date": null,
+    "last_updated_date": null,
+    "recency_buckets": {
+      "<6mo": 0,
+      "6-18mo": 0,
+      "18-36mo": 0,
+      "3+yr": 0
+    },
+    "pending_count": 0,
+    "unquantified_count": 0,
+    "zero_selection_count": 0,
+    "retired_count": 0,
+    "coverage_gaps": []
+  },
+
+  "_section_server_status": "GET /status — server is up, just no data yet",
+  "server_status": {
+    "status": "ok",
+    "db_connected": true,
+    "migrations_applied": 16,
+    "uptime_seconds": 12.30
+  }
+}

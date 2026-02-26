@@ -648,18 +648,29 @@ def run_generation_pipeline(
         # ---------------------------------------------------------------------
         current_stage = "composition"
         parallel_t0 = time.monotonic()
+        _db_path = str(settings.db_path_resolved)
 
         def _compose_resume_task():
+            from pipeline.db.migrator import get_connection as _gc
             t0 = time.monotonic()
-            obj = compose_resume(analysis_dict, atoms_dicts, conn=conn, claude_cli=claude_cli)
+            _conn = _gc(_db_path)
+            try:
+                obj = compose_resume(analysis_dict, atoms_dicts, conn=_conn, claude_cli=claude_cli)
+            finally:
+                _conn.close()
             elapsed = int((time.monotonic() - t0) * 1000)
             return obj, elapsed
 
         def _compose_cover_letter_task():
+            from pipeline.db.migrator import get_connection as _gc
             t0 = time.monotonic()
-            obj = compose_cover_letter(
-                analysis_dict, cl_atoms_dicts, conn=conn, claude_cli=claude_cli
-            )
+            _conn = _gc(_db_path)
+            try:
+                obj = compose_cover_letter(
+                    analysis_dict, cl_atoms_dicts, conn=_conn, claude_cli=claude_cli
+                )
+            finally:
+                _conn.close()
             elapsed = int((time.monotonic() - t0) * 1000)
             return obj, elapsed
 

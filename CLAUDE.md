@@ -12,7 +12,7 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 - Fail closed. Bad output is never silently written. Errors always surfaced.
 - Pipeline must complete end-to-end in under 5 minutes (later phases).
 
-**Current phase:** Phase 4 complete. Phase 5 (Modules L–O) is next.
+**Current phase:** Phase 4 complete. Phase 4.5 (Modules P–S) is next.
 
 ## Phase Roadmap
 
@@ -22,30 +22,45 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 | 2 | C (JD Analyzer), D (Retriever v1), E (Composer), F (Linter/Renderer) | Complete | End-to-end generation: JD → tailored PDFs |
 | 3 | G (Embedding Index & Hybrid Retrieval), H (Regression Harness) | Complete | Semantic retrieval + golden-set regression testing |
 | 4 | I (Speed/Caching), J (Application Intelligence), K (Search Dashboard) | Complete | Speed/Session Intelligence, Application Tracker, Atom Health, Quality Feedback |
+| 4.5 | P (Atom Scoring & Enrichment), Q (Intelligent Composition), R (Deep Quality Gate), S (Intelligence Provider Framework) | Planned | Modular LLM provider layer, career-coach enrichment, writing quality gate, GUI-ready API |
 | 5 | L (Form Filler), M (ATS Adapters), N (Outreach Assist), O (Feedback Loop) | Planned | Application submission assist + closing the loop |
 
-PRDs: `phase{1-5}_prd_prompt.md` in the repo root.
+PRDs: `phase{1-5}_prd_prompt.md` and `phase4.5_prd_prompt.md` in the repo root.
 
 **Phase scope rule:** Only implement modules in the current phase. Do not scaffold, stub, or create placeholders for future phase features.
 
 ## Repository Structure
 
 ```
-/extension          # Chrome Extension — TypeScript, Manifest V3
-/pipeline           # Python ingestion CLI and processing modules
-/server             # FastAPI local server — Python
-/prompts            # Versioned prompt files for all claude -p invocations
+/extension              # Chrome Extension — TypeScript, Manifest V3
+/pipeline               # Python ingestion CLI and processing modules
+/server                 # FastAPI local server — Python
+/prompts                # Versioned prompt files for all claude -p invocations
 /tests
-  /e2e              # Playwright tests (extension + server)
-  /unit             # pytest tests (pipeline)
-  /integration      # Cross-module integration tests (smoke tests)
-  /fixtures         # Static test assets: PDF, DOCX, TXT, mock LinkedIn HTML
+  /e2e                  # Playwright tests (extension + server)
+  /unit                 # pytest tests (pipeline)
+  /integration          # Cross-module integration tests (smoke tests)
+  /fixtures             # Static test assets: PDF, DOCX, TXT, mock LinkedIn HTML
 /db
-  /migrations       # Numbered SQLite migration files: {NNN}_{description}.sql
-/user_docs          # Real career documents (13 files: 11 PDF, 2 MD) — gitignored, not checked in
-/data               # Runtime data directory (pipeline.db lives here) — gitignored
-/_infra             # ai-dev-toolkit submodule (hooks, skills, Ralph templates)
+  /migrations           # Numbered SQLite migration files: {NNN}_{description}.sql
+/user_docs              # Real career documents (13 files: 11 PDF, 2 MD) — gitignored, not checked in
+/data                   # Runtime data directory (pipeline.db lives here) — gitignored
+/_infra                 # ai-dev-toolkit submodule (hooks, skills, Ralph templates)
+/_gui_project           # CC↔GAS GUI collaboration artifacts: specs, round reviews, contracts, fixtures
+/gh-GAS-Career-Studio-Pro  # GUI prototype (React/TypeScript SPA) — visual spec for Phase 4.6 GUI
 ```
+
+## GUI Prototype
+
+`gh-GAS-Career-Studio-Pro/` is a **React/TypeScript SPA prototype** built through five rounds of Claude Code / Google AI Studio iteration. It is the **visual specification** for the production `gui/` SPA to be built in Phase 4.6.
+
+- GitHub: `git@github.com:becerra-alberto/Career-Studio-Pro.git` (branch: `main`)
+- Role doc: [`gh-GAS-Career-Studio-Pro/PROTOTYPE_ROLE.md`](gh-GAS-Career-Studio-Pro/PROTOTYPE_ROLE.md)
+- Run locally: `cd gh-GAS-Career-Studio-Pro && npm install && npm run dev` (port 3000)
+
+**5 views:** Dashboard, Pipeline (3-gate HITL flow), Atoms (review/browse/health), Quality Lab (shell), Settings (Intelligence Provider config)
+
+**Refactoring rule:** Extract the visual language (Tailwind classes, Framer Motion configs, layout structures); rewrite all data/state logic from scratch against real API contracts. The fixture server (`server.ts`) is retired once `gui/` is live.
 
 Update `_infra` with `git submodule update --remote _infra && ./_infra/install.sh`.
 
