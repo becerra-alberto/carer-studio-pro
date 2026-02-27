@@ -1,0 +1,17 @@
+{
+  "phase": 5,
+  "name": "Documentation Generation",
+  "status": "completed",
+  "findings": [
+    {
+      "id": "S5-1",
+      "severity": "LOW",
+      "effort": "quick-fix",
+      "summary": "README missing demo/screenshot or example terminal output",
+      "file": "README.md",
+      "line": null,
+      "deferred_to": null
+    }
+  ],
+  "counts": {"total": 1, "critical": 0, "high": 0, "medium": 0, "low": 1}
+}

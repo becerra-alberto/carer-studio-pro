@@ -25,7 +25,7 @@ Local-first, macOS-only job application asset pipeline. Converts career document
 | 4.5 | P (Atom Scoring & Enrichment), Q (Intelligent Composition), R (Deep Quality Gate), S (Intelligence Provider Framework) | Planned | Modular LLM provider layer, career-coach enrichment, writing quality gate, GUI-ready API |
 | 5 | L (Form Filler), M (ATS Adapters), N (Outreach Assist), O (Feedback Loop) | Planned | Application submission assist + closing the loop |
 
-PRDs: `phase{1-5}_prd_prompt.md` and `phase4.5_prd_prompt.md` in the repo root.
+PRDs: `_PRDs/phase{1-5}_prd_prompt.md` and `phase4.5_prd_prompt.md`.
 
 **Phase scope rule:** Only implement modules in the current phase. Do not scaffold, stub, or create placeholders for future phase features.
 
@@ -98,130 +98,13 @@ npm run test:e2e                # Playwright tests (extension + server) from pro
 # Load unpacked from /extension in chrome://extensions with developer mode
 ```
 
-## Feature Development — Ralph + Worktrees
-
-Active feature branches run in isolated git worktrees under `.ralph/worktrees/`.
-Use `/BB-3-feature-instantiator` to spawn a new feature branch in its own iTerm2 tab.
-Use `/BB-3-feature-instantiator --status` to see active features.
-Ralph specs live in `specs/epic-{N}/story-{N.M}-{slug}.md`.
-
-## Browser Automation — `mcp-run`
-
-`mcp-run` is a CLI tool (not an MCP server) that manages isolated Chromium sessions for AI agents. Use it whenever you need a browser — never launch Chrome directly.
-
-### Extension mode (for manual testing / e2e work with the real extension)
-
-```bash
-RESULT=$(mcp-run launch --agent claude --mode extension --profile persistent --background \
-  --ext /Users/developer/Tools/Carer-Studio-Pro/extension)
-RUN_ID=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['run_id'])")
-
-# Wire the chrome-devtools MCP server to the new session's CDP URL
-mcp-run sync-mcp --ext /Users/developer/Tools/Carer-Studio-Pro/extension
-# sync-mcp only updates ~/.mcp.json — it cannot reconnect the live MCP connection.
-# Tell the USER to run /mcp (Claude Code built-in, unrelated to mcp-run) to reconnect.
-```
-
-- Loads the unpacked extension from `/extension`
-- Persistent profile — reuses the same browser window across launches (session is reused if already running)
-- `sync-mcp` updates `~/.mcp.json` atomically — never edit it directly
-
-### Web mode (for general browser automation without the extension)
-
-```bash
-RESULT=$(mcp-run launch --agent claude --mode web --profile ephemeral --background)
-RUN_ID=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['run_id'])")
-CDP_URL=$(echo "$RESULT" | python3 -c "import sys,json; print(json.load(sys.stdin)['cdp_ws_url'])")
-```
-
-### Always stop when done
-
-```bash
-mcp-run stop "$RUN_ID"
-```
-
-### Other commands
-
-```bash
-mcp-run status                  # List all sessions
-mcp-run status --run-id ID      # Show one session
-mcp-run gc                      # Clean up orphaned sessions
-```
-
-### Accessing the Extension Side Panel via CDP
-
-`chrome-devtools-mcp`'s `list_pages` filters out `chrome-extension://` targets, so the
-side panel **never appears** as a selectable page. This is a known upstream limitation
-(chrome-devtools-mcp issue #96).
-
-**Workaround:** open `sidepanel.html` directly as a regular browser tab. It loads as a
-full `"page"` CDP target with complete tool access. All `chrome.*` extension APIs work
-normally; only `chrome.sidePanel.*` context APIs are absent (irrelevant for automation).
-
-```
-# Extension ID (Job App Asset Pipeline, loaded from /extension)
-EXT_ID=hpjkchbjidfdpinejelnnbmlgfoclgck
-
-# Open side panel as a regular tab — becomes a normal list_pages entry
-mcp__chrome-devtools__new_page  url=chrome-extension://$EXT_ID/sidepanel.html
-```
-
-Use `take_snapshot` → `click` → `evaluate_script` normally from there. The server
-connection indicator (green dot) and all UI interactions work identically to the real
-side panel.
-
-### Notes
-
-- `mcp-run` is on `$PATH` at `~/.local/bin/mcp-run`
-- If `launch` returns `"status": "error"`, stop and report the error — do not attempt to connect
-- The skills `/mcp-run:web`, `/mcp-run:extension`, and `/mcp-run:sync-mcp` are shorthand for the above patterns
-
-## Extension Debugging Protocol
-
-**Rule: Observe before you change.** Before editing any selector, timing logic, or extension behavior — take a live screenshot and probe the real DOM. Never iterate code changes blind.
-
-### When to invoke live debugging
-
-Trigger this protocol any time:
-- A selector doesn't match on a real page (even if it passes Playwright)
-- Extension behavior differs from expected (capture fails, wrong data, UI broken)
-- A timing or race condition is suspected
-- You are about to change `/extension/src/selectors.ts`
-
-### Mandatory steps before changing code
-
-1. Ensure a browser session is running (launch via mcp-run extension mode if not)
-2. Use `mcp__chrome-devtools__take_screenshot` to capture current state
-3. Use `mcp__chrome-devtools__evaluate_script` to probe the actual DOM:
-   - Check if target elements exist
-   - Check computed text, attributes, visibility
-   - Check React render state if timing is suspected
-4. Read what you see before writing any fix
-
-### Known LinkedIn DOM variants — always test both
+## LinkedIn DOM Notes
 
 LinkedIn renders different layouts depending on URL pattern:
-- **Search / 2-panel layout**: `/jobs/search/` — job card + detail panel side by side
-- **Direct URL layout**: `/jobs/view/XXXXXX` — single full-page job view, completely different DOM structure
+- **Search / 2-panel layout**: `/jobs/search/` — job card + detail panel side by side (BEM selectors work)
+- **Direct URL layout**: `/jobs/view/XXXXXX` — single full-page job view, completely different DOM structure (fallback extractors)
 
-Selectors that work in one layout will silently miss in the other. After any selector change, verify against both URL patterns using live screenshots.
-
-### Mock fixture gap
-
-`/tests/fixtures/` mock HTML validates selector structure only. It cannot catch:
-- Real LinkedIn DOM changes (LinkedIn ships changes without notice)
-- React async render timing (DOM not ready on navigation)
-- Layout differences between URL patterns
-- Extension timing relative to page load
-
-Passing Playwright tests do NOT mean the extension works on real LinkedIn. CDP verification is always required when behavior is in question.
-
-### Timing issues
-
-If a scan fires before React has rendered content:
-- Use `mcp__chrome-devtools__evaluate_script` to check if the target element exists yet
-- Use `mcp__chrome-devtools__wait_for` to wait for a selector before probing
-- Never assume DOM is ready on `DOMContentLoaded` — LinkedIn is a SPA
+Selectors that work in one layout will silently miss in the other. The mock fixtures in `/tests/fixtures/` validate selector structure only and cannot catch real LinkedIn DOM changes, React async render timing, or layout differences.
 
 ## LLM Invocation — `claude -p` Only
 

@@ -4,7 +4,10 @@
 
 ## [Unreleased]
 
-*No unreleased changes.*
+### Added
+- Phase 4 (Modules I, J, K): Content-hash LLM output caching, application status tracking with history, atom health reporting, quality feedback capture, application search and diff-runs CLI
+- Phase 4.5 partial (Modules P-S): Intelligence provider framework, atom scorer, enricher with adversarial review, quality gate data models and evaluator, composer v2 prompts, enrichment/scoring CLI commands and API endpoints
+- Phase 4.6 preparation: PRD, 45 story specs, router decomposition, GUI prototype collaboration artifacts
 
 ## [0.1.0] — 2026-02-23
 
