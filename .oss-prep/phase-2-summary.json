@@ -1,0 +1,44 @@
+{
+  "phase": 2,
+  "name": "PII Audit",
+  "status": "completed",
+  "findings": [
+    {
+      "id": "S2-1",
+      "severity": "MEDIUM",
+      "effort": "deferred",
+      "summary": "Personal email (****@outlook.com) used as git author/committer across all 384 commits",
+      "file": null,
+      "line": null,
+      "deferred_to": 8
+    },
+    {
+      "id": "S2-2",
+      "severity": "MEDIUM",
+      "effort": "quick-fix",
+      "summary": "Developer's real name 'Alberto Becerra' hardcoded in GUI prototype Pipeline.tsx",
+      "file": "gh-GAS-Career-Studio-Pro/src/views/Pipeline.tsx",
+      "line": 798,
+      "deferred_to": null
+    },
+    {
+      "id": "S2-3",
+      "severity": "MEDIUM",
+      "effort": "quick-fix",
+      "summary": "Developer's real name in GUI collaboration docs (gas_phase2_round5_brief.md, round-5.md)",
+      "file": "_gui_project/gas_phase2_round5_brief.md",
+      "line": 164,
+      "deferred_to": null
+    },
+    {
+      "id": "S2-4",
+      "severity": "MEDIUM",
+      "effort": "auto-fix",
+      "summary": "Non-standard example email john.smith@email.com in atomizer prompt (should use @example.com)",
+      "file": "prompts/atomizer_v1.md",
+      "line": 272,
+      "deferred_to": null
+    }
+  ],
+  "counts": {"total": 4, "critical": 0, "high": 0, "medium": 4, "low": 0}
+}
