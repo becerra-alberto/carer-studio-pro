@@ -1,0 +1,49 @@
+{
+  "schema_version": 2,
+  "phase": 1,
+  "project_root": "/Users/developer/Tools/Carer-Studio-Pro",
+  "prep_branch": "oss-prep/ready",
+  "project_profile": {
+    "language": "Python, TypeScript",
+    "framework": "FastAPI, Playwright",
+    "package_manager": "pip/setuptools, npm",
+    "build_system": "setuptools, npm scripts",
+    "test_framework": "pytest, Playwright"
+  },
+  "findings": {
+    "total": 3,
+    "critical": 1,
+    "high": 1,
+    "medium": 1,
+    "low": 0
+  },
+  "phases_completed": [0],
+  "history_flattened": false,
+  "phase_findings": {
+    "0": {"total": 3, "critical": 1, "high": 1, "medium": 1, "low": 0, "status": "completed"}
+  },
+  "license_choice": "MIT",
+  "readiness_rating": "",
+  "started_at": "2026-02-27T00:00:00Z",
+  "phase_failures": {},
+  "deferred_actions": [],
+  "user_context": {
+    "project_description": "Local-first, macOS-only job application asset pipeline. Converts career documents into structured SQLite atoms, captures job descriptions via Chrome extension, generates tailored resume/cover letter PDFs.",
+    "intended_framing": "Portfolio piece and inspiration source. Not actively maintained after publication.",
+    "audience": "Developers curious about local-first pipelines, LLM-assisted document generation, or Chrome extension + FastAPI patterns.",
+    "known_sensitive_areas": [
+      "Git history — verify no resume content, real email, phone, or personal identifiers leaked into commits",
+      "/prompts/ — check for personally identifying content in prompt files",
+      "Hardcoded paths referencing /Users/developer/ in source or config files",
+      "NOTION_TOKEN or API keys in any config or hook files"
+    ],
+    "gitignored_runtime": ["user_docs/", "data/", ".env*"],
+    "do_not_flag": [
+      "claude -p dependency (intentional design)",
+      "macOS-only constraint (documented hard constraint)",
+      "Incomplete roadmap (phases 4.5+ were planned but not built)"
+    ]
+  },
+  "audit_mode": "individual",
+  "github_repo_url": ""
+}

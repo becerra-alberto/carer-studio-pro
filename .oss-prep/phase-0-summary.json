@@ -1,0 +1,35 @@
+{
+  "phase": 0,
+  "name": "Reconnaissance",
+  "status": "completed",
+  "findings": [
+    {
+      "id": "S0-1",
+      "severity": "CRITICAL",
+      "effort": "decision-needed",
+      "summary": "13 personal career documents (PDFs + Markdown with real name/employer data) are tracked in git despite user_docs/ being in .gitignore — added in commit 89bbc29",
+      "file": "user_docs/",
+      "line": null,
+      "deferred_to": 8
+    },
+    {
+      "id": "S0-2",
+      "severity": "HIGH",
+      "effort": "decision-needed",
+      "summary": "8 binary PDF files >1MB (up to 5.3MB, ~21MB total) tracked in user_docs/ will bloat repo and git history",
+      "file": "user_docs/",
+      "line": null,
+      "deferred_to": 8
+    },
+    {
+      "id": "S0-3",
+      "severity": "MEDIUM",
+      "effort": "decision-needed",
+      "summary": "2 git submodules (_infra, gh-GAS-Career-Studio-Pro) reference private SSH URLs at git@github.com:becerra-alberto/ — clones will fail if repos remain private",
+      "file": ".gitmodules",
+      "line": null,
+      "deferred_to": 6
+    }
+  ],
+  "counts": {"total": 3, "critical": 1, "high": 1, "medium": 1, "low": 0}
+}
