@@ -54,7 +54,7 @@ PRDs: `_PRDs/phase{1-5}_prd_prompt.md` and `phase4.5_prd_prompt.md`.
 
 `gh-GAS-Career-Studio-Pro/` is a **React/TypeScript SPA prototype** built through five rounds of Claude Code / Google AI Studio iteration. It is the **visual specification** for the production `gui/` SPA to be built in Phase 4.6.
 
-- GitHub: `git@github.com:becerra-alberto/Career-Studio-Pro.git` (branch: `main`)
+- GitHub: `git@github.com:becerra-alberto/career-studio-pro-gui.git` (branch: `main`)
 - Role doc: [`gh-GAS-Career-Studio-Pro/PROTOTYPE_ROLE.md`](gh-GAS-Career-Studio-Pro/PROTOTYPE_ROLE.md)
 - Run locally: `cd gh-GAS-Career-Studio-Pro && npm install && npm run dev` (port 3000)
 
