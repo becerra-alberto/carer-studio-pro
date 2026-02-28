@@ -19,7 +19,7 @@ The registry is the routing layer between pipeline stages and intelligence provi
 
 **Key design decisions:**
 - **Singleton pattern.** One `ProviderRegistry` instance per process. Created lazily on first access via module-level `get_registry()` function. Cached at module level.
-- **Configuration via env vars.** Each stage has two env vars: `CARER_{STAGE}_PROVIDER` (provider type, e.g., `"claude_subprocess"`) and `CARER_{STAGE}_MODEL` (model ID, e.g., `"haiku"`). Stage names uppercased: `CARER_SCORING_PROVIDER`, `CARER_ENRICHMENT_MODEL`, etc.
+- **Configuration via env vars.** Each stage has two env vars: `CAREER_{STAGE}_PROVIDER` (provider type, e.g., `"claude_subprocess"`) and `CAREER_{STAGE}_MODEL` (model ID, e.g., `"haiku"`). Stage names uppercased: `CAREER_SCORING_PROVIDER`, `CAREER_ENRICHMENT_MODEL`, etc.
 - **Defaults.** If no env var is set, all stages default to `claude_subprocess` with model `"haiku"`. This ensures zero-config works out of the box.
 - **Provider factory.** Internal `_create_provider(provider_type: str, model: str) -> IntelligenceProvider` method. Currently only `"claude_subprocess"` is a valid provider type. Unknown types raise `ValueError` with a clear message listing available providers.
 - **Instance caching.** Providers with identical (type, model) tuple share a single instance. A provider configured for scoring/haiku and enrichment/haiku reuses the same `ClaudeSubprocessProvider` object.
@@ -39,7 +39,7 @@ The registry is the routing layer between pipeline stages and intelligence provi
 - **Then** it returns a `ClaudeSubprocessProvider` instance with model `"haiku"`
 
 ### AC2: Stage-Specific Configuration
-- **Given** env var `CARER_SCORING_PROVIDER=claude_subprocess` and `CARER_SCORING_MODEL=sonnet`
+- **Given** env var `CAREER_SCORING_PROVIDER=claude_subprocess` and `CAREER_SCORING_MODEL=sonnet`
 - **When** `get_provider("scoring")` is called
 - **Then** it returns a `ClaudeSubprocessProvider` with model `"sonnet"`
 
@@ -54,7 +54,7 @@ The registry is the routing layer between pipeline stages and intelligence provi
 - **Then** both return the same object instance (`provider_a is provider_b`)
 
 ### AC5: Unknown Provider Type Raises Error
-- **Given** env var `CARER_SCORING_PROVIDER=openai_api`
+- **Given** env var `CAREER_SCORING_PROVIDER=openai_api`
 - **When** `get_provider("scoring")` is called
 - **Then** it raises `ValueError` with message listing available provider types
 
@@ -77,16 +77,16 @@ The registry is the routing layer between pipeline stages and intelligence provi
 - **Given** the `pipeline/config.py` `Settings` dataclass (frozen=True, fields use `field(default_factory=lambda: _env(...))` pattern)
 - **When** intelligence-related env vars are set
 - **Then** `Settings` exposes the following 10 new fields, all using `_env()` with the specified defaults:
-  - `scoring_provider: str` (env: `CARER_SCORING_PROVIDER`, default: `"claude_subprocess"`)
-  - `scoring_model: str` (env: `CARER_SCORING_MODEL`, default: `"haiku"`)
-  - `enrichment_provider: str` (env: `CARER_ENRICHMENT_PROVIDER`, default: `"claude_subprocess"`)
-  - `enrichment_model: str` (env: `CARER_ENRICHMENT_MODEL`, default: `"haiku"`)
-  - `adversarial_review_provider: str` (env: `CARER_ADVERSARIAL_REVIEW_PROVIDER`, default: `"claude_subprocess"`)
-  - `adversarial_review_model: str` (env: `CARER_ADVERSARIAL_REVIEW_MODEL`, default: `"haiku"`)
-  - `composition_provider: str` (env: `CARER_COMPOSITION_PROVIDER`, default: `"claude_subprocess"`)
-  - `composition_model: str` (env: `CARER_COMPOSITION_MODEL`, default: `"haiku"`)
-  - `quality_gate_provider: str` (env: `CARER_QUALITY_GATE_PROVIDER`, default: `"claude_subprocess"`)
-  - `quality_gate_model: str` (env: `CARER_QUALITY_GATE_MODEL`, default: `"haiku"`)
+  - `scoring_provider: str` (env: `CAREER_SCORING_PROVIDER`, default: `"claude_subprocess"`)
+  - `scoring_model: str` (env: `CAREER_SCORING_MODEL`, default: `"haiku"`)
+  - `enrichment_provider: str` (env: `CAREER_ENRICHMENT_PROVIDER`, default: `"claude_subprocess"`)
+  - `enrichment_model: str` (env: `CAREER_ENRICHMENT_MODEL`, default: `"haiku"`)
+  - `adversarial_review_provider: str` (env: `CAREER_ADVERSARIAL_REVIEW_PROVIDER`, default: `"claude_subprocess"`)
+  - `adversarial_review_model: str` (env: `CAREER_ADVERSARIAL_REVIEW_MODEL`, default: `"haiku"`)
+  - `composition_provider: str` (env: `CAREER_COMPOSITION_PROVIDER`, default: `"claude_subprocess"`)
+  - `composition_model: str` (env: `CAREER_COMPOSITION_MODEL`, default: `"haiku"`)
+  - `quality_gate_provider: str` (env: `CAREER_QUALITY_GATE_PROVIDER`, default: `"claude_subprocess"`)
+  - `quality_gate_model: str` (env: `CAREER_QUALITY_GATE_MODEL`, default: `"haiku"`)
 
 ### AC10: Singleton Access
 - **Given** the module-level `get_registry()` function
@@ -97,10 +97,10 @@ The registry is the routing layer between pipeline stages and intelligence provi
 
 ### Unit Tests
 - **test_get_provider_default**: No env vars set, `get_provider("scoring")` returns ClaudeSubprocessProvider with model haiku.
-- **test_get_provider_custom_model**: Set `CARER_SCORING_MODEL=sonnet` in env, verify provider model is sonnet.
+- **test_get_provider_custom_model**: Set `CAREER_SCORING_MODEL=sonnet` in env, verify provider model is sonnet.
 - **test_get_provider_caching**: Call `get_provider` for two stages with same config, verify `is` identity.
 - **test_get_provider_different_models**: Set different models for two stages, verify different provider instances.
-- **test_unknown_provider_raises**: Set `CARER_SCORING_PROVIDER=unknown`, verify `ValueError`.
+- **test_unknown_provider_raises**: Set `CAREER_SCORING_PROVIDER=unknown`, verify `ValueError`.
 - **test_invalid_stage_raises**: Call `get_provider("fake_stage")`, verify `ValueError`.
 - **test_health_check_fallback**: Mock health_check to return False for configured provider, True for default, verify fallback logged and default returned.
 - **test_health_check_total_failure**: Mock health_check to return False for all providers, verify `RuntimeError`.

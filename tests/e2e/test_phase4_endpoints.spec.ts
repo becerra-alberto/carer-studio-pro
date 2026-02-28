@@ -9,7 +9,7 @@
  *   - POST /atoms                            (Module K)
  *   - PATCH /atoms/{id}/retire               (Module K)
  *
- * Server is started by the global setup (global-setup.ts) on CARER_TEST_PORT
+ * Server is started by the global setup (global-setup.ts) on CAREER_TEST_PORT
  * (default 18099) with an isolated temp SQLite database. Data is seeded within
  * each describe block via POST /capture or POST /atoms.
  */
@@ -20,7 +20,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 // Helpers
 // ---------------------------------------------------------------------------
 
-const TEST_PORT = parseInt(process.env.CARER_TEST_PORT ?? "18099", 10);
+const TEST_PORT = parseInt(process.env.CAREER_TEST_PORT ?? "18099", 10);
 const BASE_URL = `http://localhost:${TEST_PORT}`;
 
 /** UUID v4 regex. */

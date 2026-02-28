@@ -1652,7 +1652,7 @@ def start_server(argv: list[str] | None = None) -> None:
         "--port",
         type=int,
         default=None,
-        help="Port to listen on (default: from CARER_SERVER_PORT or 8099)",
+        help="Port to listen on (default: from CAREER_SERVER_PORT or 8099)",
     )
     args = parser.parse_args(argv)
     _configure_logging(args.debug)

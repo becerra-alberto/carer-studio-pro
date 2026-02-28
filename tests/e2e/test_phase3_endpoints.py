@@ -332,9 +332,9 @@ def server_state(tmp_path_factory):
 
     env = {
         **os.environ,
-        "CARER_DB_PATH": db_path,
-        "CARER_SERVER_PORT": str(TEST_PORT),
-        "CARER_LOG_PATH": log_path,
+        "CAREER_DB_PATH": db_path,
+        "CAREER_SERVER_PORT": str(TEST_PORT),
+        "CAREER_LOG_PATH": log_path,
         "CLAUDE_CLI_PATH": str(shim_path),
         # Prepend mock packages dir so the subprocess imports our mocks
         # before the real site-packages versions.

@@ -104,8 +104,8 @@ This story creates the test infrastructure and test suites for the intelligence 
 ### Unit Tests — test_intelligence_registry.py
 
 - **test_default_provider_all_stages**: No env vars, each stage gets claude_subprocess/haiku.
-- **test_custom_model_per_stage**: Set `CARER_SCORING_MODEL=sonnet`, verify scoring gets sonnet, others get haiku.
-- **test_custom_provider_and_model**: Set both `CARER_ENRICHMENT_PROVIDER` and `CARER_ENRICHMENT_MODEL`.
+- **test_custom_model_per_stage**: Set `CAREER_SCORING_MODEL=sonnet`, verify scoring gets sonnet, others get haiku.
+- **test_custom_provider_and_model**: Set both `CAREER_ENRICHMENT_PROVIDER` and `CAREER_ENRICHMENT_MODEL`.
 - **test_instance_caching_same_config**: Two stages with same provider/model return `is`-identical objects.
 - **test_instance_caching_different_config**: Two stages with different models return different objects.
 - **test_unknown_provider_type**: Set invalid provider type, verify `ValueError` with available types listed.

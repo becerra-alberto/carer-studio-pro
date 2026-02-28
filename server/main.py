@@ -84,7 +84,7 @@ async def lifespan(app: FastAPI):
 # ---------------------------------------------------------------------------
 # App
 # ---------------------------------------------------------------------------
-app = FastAPI(title="Carer Studio Pro — Local API", lifespan=lifespan)
+app = FastAPI(title="Career Studio Pro — Local API", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

@@ -16,7 +16,7 @@ As a developer, I want a comprehensive end-to-end test suite for the HITL checkp
 
 ## Technical Context
 
-This story creates a full e2e test suite that exercises the HITL checkpoint-resume system through the FastAPI server. Tests run against a real FastAPI subprocess with `CARER_TEST_MODE=1` and `CARER_DB_PATH` set to a temp database. All LLM calls (`claude -p`) are mocked via the test shim in `/tests/fixtures/`.
+This story creates a full e2e test suite that exercises the HITL checkpoint-resume system through the FastAPI server. Tests run against a real FastAPI subprocess with `CAREER_TEST_MODE=1` and `CAREER_DB_PATH` set to a temp database. All LLM calls (`claude -p`) are mocked via the test shim in `/tests/fixtures/`.
 
 ### E2E Port
 
@@ -79,7 +79,7 @@ def approve_gate(
 
 ### LLM Mocking
 
-The e2e tests set `CARER_TEST_MODE=1` which activates the LLM test shim. The shim returns pre-defined JSON responses for analyzer, composer, quality evaluator, and enricher prompts. This ensures deterministic pipeline behavior without real API calls.
+The e2e tests set `CAREER_TEST_MODE=1` which activates the LLM test shim. The shim returns pre-defined JSON responses for analyzer, composer, quality evaluator, and enricher prompts. This ensures deterministic pipeline behavior without real API calls.
 
 For the generation pipeline, the mocked LLM returns:
 - Analysis: valid `ApplicationAnalysis` JSON.

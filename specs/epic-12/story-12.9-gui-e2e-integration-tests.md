@@ -30,9 +30,9 @@ export const test = base.extend<{
   servers: { apiUrl: string; guiUrl: string };
 }>({
   servers: [async ({}, use) => {
-    // 1. Start FastAPI on port 18107 with CARER_TEST_MODE=1
-    //    CARER_DB_PATH points to a temp SQLite file
-    //    CARER_TEST_MODE=1 activates MockIntelligenceProvider
+    // 1. Start FastAPI on port 18107 with CAREER_TEST_MODE=1
+    //    CAREER_DB_PATH points to a temp SQLite file
+    //    CAREER_TEST_MODE=1 activates MockIntelligenceProvider
     // 2. Wait for GET /api/v1/status to return 200
     // 3. Start Vite dev server on port 5173
     //    VITE_API_URL=http://localhost:18107
@@ -49,9 +49,9 @@ export const test = base.extend<{
 - Vite: `5173` (standard Vite dev port)
 
 **Environment variables:**
-- `CARER_DB_PATH` -- temp file per worker, isolated between parallel runs
-- `CARER_TEST_MODE=1` -- activates `MockIntelligenceProvider` (from Phase 4.5 Module S) so no real LLM calls are made. The mock provider returns deterministic responses for scoring, enrichment, analysis, composition, and quality gate.
-- `CARER_SERVER_PORT=18107` -- non-default test port
+- `CAREER_DB_PATH` -- temp file per worker, isolated between parallel runs
+- `CAREER_TEST_MODE=1` -- activates `MockIntelligenceProvider` (from Phase 4.5 Module S) so no real LLM calls are made. The mock provider returns deterministic responses for scoring, enrichment, analysis, composition, and quality gate.
+- `CAREER_SERVER_PORT=18107` -- non-default test port
 
 ### Data Seeding
 
@@ -77,7 +77,7 @@ async function seedApplication(apiUrl: string, data: Partial<CaptureRequest>): P
 
 ### MockIntelligenceProvider Behavior
 
-With `CARER_TEST_MODE=1`, the pipeline uses `MockIntelligenceProvider` which:
+With `CAREER_TEST_MODE=1`, the pipeline uses `MockIntelligenceProvider` which:
 - Returns deterministic scores for atoms (predictable, reproducible values)
 - Returns deterministic enrichments (adds "[enriched]" prefix to atom text)
 - Returns deterministic analysis (fixed must-haves, nice-to-haves, keywords)
@@ -285,7 +285,7 @@ For critical rendering assertions (lint dashboard layout, gate B table), tests c
 - **Then** run history renders and draft comparison works
 
 ### AC10: No real LLM calls during tests
-- **Given** `CARER_TEST_MODE=1` is set
+- **Given** `CAREER_TEST_MODE=1` is set
 - **When** the full test suite runs
 - **Then** zero `claude -p` subprocess calls are made (MockIntelligenceProvider handles all)
 

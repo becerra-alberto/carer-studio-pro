@@ -1,8 +1,8 @@
-# Carer Studio Pro — GUI Specification & Architecture Plan
+# Career Studio Pro — GUI Specification & Architecture Plan
 
 ## Context
 
-Carer Studio Pro is a local-first, macOS-only job application asset pipeline with 22 CLI commands, a Chrome extension side panel, a FastAPI server (21 endpoints), and a 16+ table SQLite database. Through 4 completed phases it has grown from a document ingestion tool into a career operating system — but every interaction still happens in a terminal or a narrow browser side panel.
+Career Studio Pro is a local-first, macOS-only job application asset pipeline with 22 CLI commands, a Chrome extension side panel, a FastAPI server (21 endpoints), and a 16+ table SQLite database. Through 4 completed phases it has grown from a document ingestion tool into a career operating system — but every interaction still happens in a terminal or a narrow browser side panel.
 
 This document specifies the GUI layer: a React SPA served by the existing FastAPI server, designed for the power user who built the system and wants faster, richer access to every pipeline stage. The aesthetic targets Notion/Craft's content-first calm and Apple's sidebar-detail familiarity.
 

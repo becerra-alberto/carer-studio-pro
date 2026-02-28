@@ -321,7 +321,7 @@ def test_retired_atom_excluded_from_semantic_candidates(temp_db):
 
     # Disable warm index to use cold DB path
     import os
-    os.environ["CARER_WARM_INDEX"] = "0"
+    os.environ["CAREER_WARM_INDEX"] = "0"
 
     try:
         from pipeline.hybrid_retriever import expand_candidates
@@ -344,7 +344,7 @@ def test_retired_atom_excluded_from_semantic_candidates(temp_db):
         assert a2 in result_ids
         assert a3 in result_ids
     finally:
-        os.environ.pop("CARER_WARM_INDEX", None)
+        os.environ.pop("CAREER_WARM_INDEX", None)
 
 
 def test_retired_atom_excluded_from_build_embeddings(temp_db):

@@ -603,7 +603,7 @@ class TestRetrieverEnrichmentLoading:
 
     def test_retriever_loads_enriched_text_by_default(self, enriched_db, monkeypatch):
         """AC5: prefer_enriched=True (default) — enriched atoms have text_canonical = enriched text."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
         _warm_index.invalidate()
 
         query_vec = self._random_unit_vector()
@@ -625,7 +625,7 @@ class TestRetrieverEnrichmentLoading:
 
     def test_retriever_raw_mode_ignores_enrichments(self, enriched_db, monkeypatch):
         """AC6: prefer_enriched=False — all atoms retain raw text, raw_text is None."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
         _warm_index.invalidate()
 
         query_vec = self._random_unit_vector()

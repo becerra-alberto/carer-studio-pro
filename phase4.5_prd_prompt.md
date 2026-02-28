@@ -203,8 +203,8 @@ class IntelligenceProvider(Protocol):
   - **GLM** (Zhipu AI, glm-4 etc.) — confirm OpenAI-compatible or needs custom format
 - Any additional provider with an OpenAI-compatible chat completions endpoint works
   without code changes (just configure base_url + api_key + model_id).
-- Authentication via environment variables: `CARER_{PROVIDER}_API_KEY`,
-  `CARER_{PROVIDER}_BASE_URL`.
+- Authentication via environment variables: `CAREER_{PROVIDER}_API_KEY`,
+  `CAREER_{PROVIDER}_BASE_URL`.
 - Dependency: `httpx` (moved from dev to main dependencies in `pyproject.toml`).
 - Pros: Fast (no subprocess overhead), supports multiple providers.
 - Cons: Requires API keys, may have cost implications.
@@ -214,12 +214,12 @@ Before Beat 1 begins, the user must obtain and configure at least one HTTP API k
 Keys are stored in environment variables (never in code or committed files):
 ```bash
 # Add to ~/.zshrc
-export CARER_OPENAI_API_KEY="sk-..."
-export CARER_OPENAI_BASE_URL="https://api.openai.com/v1"
-export CARER_ANTHROPIC_API_KEY="sk-ant-..."
-export CARER_ANTHROPIC_BASE_URL="https://api.anthropic.com"
-export CARER_GLM_API_KEY="..."
-export CARER_GLM_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
+export CAREER_OPENAI_API_KEY="sk-..."
+export CAREER_OPENAI_BASE_URL="https://api.openai.com/v1"
+export CAREER_ANTHROPIC_API_KEY="sk-ant-..."
+export CAREER_ANTHROPIC_BASE_URL="https://api.anthropic.com"
+export CAREER_GLM_API_KEY="..."
+export CAREER_GLM_BASE_URL="https://open.bigmodel.cn/api/paas/v4"
 ```
 Tests never read these — they use mock providers. Real API calls only during manual
 prompt iteration and provider comparison benchmarks.
@@ -277,10 +277,10 @@ INTELLIGENCE_PROVIDERS = {
 }
 
 # Override via environment:
-# CARER_SCORING_PROVIDER=http_api
-# CARER_SCORING_MODEL=gpt-4o-mini
-# CARER_OPENAI_API_KEY=sk-...         (provider-level key, not stage-level)
-# CARER_OPENAI_BASE_URL=https://api.openai.com/v1
+# CAREER_SCORING_PROVIDER=http_api
+# CAREER_SCORING_MODEL=gpt-4o-mini
+# CAREER_OPENAI_API_KEY=sk-...         (provider-level key, not stage-level)
+# CAREER_OPENAI_BASE_URL=https://api.openai.com/v1
 
 # Override via CLI:
 # enrich-atoms --provider http_api --model glm-4

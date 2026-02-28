@@ -15,24 +15,24 @@ VALID_STAGES: tuple[str, ...] = tuple(stage.value for stage in IntelligenceStage
 # Mapping from stage name → (provider_env_var, model_env_var)
 _STAGE_ENV_MAP: dict[str, tuple[str, str]] = {
     IntelligenceStage.SCORING: (
-        "CARER_SCORING_PROVIDER",
-        "CARER_SCORING_MODEL",
+        "CAREER_SCORING_PROVIDER",
+        "CAREER_SCORING_MODEL",
     ),
     IntelligenceStage.ENRICHMENT: (
-        "CARER_ENRICHMENT_PROVIDER",
-        "CARER_ENRICHMENT_MODEL",
+        "CAREER_ENRICHMENT_PROVIDER",
+        "CAREER_ENRICHMENT_MODEL",
     ),
     IntelligenceStage.ADVERSARIAL_REVIEW: (
-        "CARER_ADVERSARIAL_REVIEW_PROVIDER",
-        "CARER_ADVERSARIAL_REVIEW_MODEL",
+        "CAREER_ADVERSARIAL_REVIEW_PROVIDER",
+        "CAREER_ADVERSARIAL_REVIEW_MODEL",
     ),
     IntelligenceStage.COMPOSITION: (
-        "CARER_COMPOSITION_PROVIDER",
-        "CARER_COMPOSITION_MODEL",
+        "CAREER_COMPOSITION_PROVIDER",
+        "CAREER_COMPOSITION_MODEL",
     ),
     IntelligenceStage.QUALITY_GATE: (
-        "CARER_QUALITY_GATE_PROVIDER",
-        "CARER_QUALITY_GATE_MODEL",
+        "CAREER_QUALITY_GATE_PROVIDER",
+        "CAREER_QUALITY_GATE_MODEL",
     ),
 }
 

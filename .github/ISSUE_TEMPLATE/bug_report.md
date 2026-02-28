@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-description: Report a bug in Carer Studio Pro
+description: Report a bug in Career Studio Pro
 labels: ["bug"]
 assignees: []
 ---
@@ -23,7 +23,7 @@ What actually happened. Include error messages or screenshots if applicable.
 - OS: [e.g., macOS 14.0]
 - Python version: [e.g., 3.11]
 - Node.js version: [e.g., 18.x]
-- Carer Studio Pro version: [e.g., 1.0.0]
+- Career Studio Pro version: [e.g., 1.0.0]
 
 ## Additional Context
 Add any other context about the problem here.

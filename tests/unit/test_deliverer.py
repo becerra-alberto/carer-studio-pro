@@ -675,10 +675,10 @@ def test_deliver_third_run_same_day_creates_v3(tmp_path, temp_db):
 
 
 def test_deliver_configurable_base_path(tmp_path, temp_db, monkeypatch):
-    """AC9: CARER_DELIVERY_BASE_PATH env var redirects delivery base."""
+    """AC9: CAREER_DELIVERY_BASE_PATH env var redirects delivery base."""
     custom_base = tmp_path / "custom_delivery"
     custom_base.mkdir()
-    monkeypatch.setenv("CARER_DELIVERY_BASE_PATH", str(custom_base))
+    monkeypatch.setenv("CAREER_DELIVERY_BASE_PATH", str(custom_base))
 
     # Use Settings() (reads env) rather than pre-built settings
     run_id = _uuid()

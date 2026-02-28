@@ -12,7 +12,7 @@ import { test, expect, type APIRequestContext } from "@playwright/test";
 // Helpers
 // ---------------------------------------------------------------------------
 
-const TEST_PORT = parseInt(process.env.CARER_TEST_PORT ?? "18099", 10);
+const TEST_PORT = parseInt(process.env.CAREER_TEST_PORT ?? "18099", 10);
 const BASE_URL = `http://localhost:${TEST_PORT}`;
 
 /** A minimal valid capture payload. */

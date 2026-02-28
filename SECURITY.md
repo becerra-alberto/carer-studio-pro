@@ -6,7 +6,7 @@ This project is **archived and not actively maintained**. No security patches or
 
 ## Do Not Use in Production
 
-Carer Studio Pro was built as a personal portfolio project and local-only tool. It was never designed for production deployment, multi-user environments, or handling sensitive data beyond the author's own career documents on a single machine.
+Career Studio Pro was built as a personal portfolio project and local-only tool. It was never designed for production deployment, multi-user environments, or handling sensitive data beyond the author's own career documents on a single machine.
 
 ## Reporting
 

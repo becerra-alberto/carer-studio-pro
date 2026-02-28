@@ -11,7 +11,7 @@
 
 ## [0.1.0] — 2026-02-23
 
-First public version of Carer Studio Pro, a local-first macOS job application asset pipeline. Built across three phases over five days using Ralph autonomous agent orchestration. Converts career documents into structured SQLite atoms, captures LinkedIn job descriptions via Chrome extension, and generates tailored resume and cover letter PDFs end-to-end.
+First public version of Career Studio Pro, a local-first macOS job application asset pipeline. Built across three phases over five days using Ralph autonomous agent orchestration. Converts career documents into structured SQLite atoms, captures LinkedIn job descriptions via Chrome extension, and generates tailored resume and cover letter PDFs end-to-end.
 
 **Phase 1 (Modules A-B)** established the foundation: Chrome Manifest V3 extension with LinkedIn DOM extraction, FastAPI capture server, document ingestion pipeline (PDF/DOCX/TXT/MD), text segmentation, boilerplate detection via MinHash/LSH, LLM-powered atomization with fail-closed validation, deduplication, and an interactive HITL review CLI. 36 stories delivered.
 

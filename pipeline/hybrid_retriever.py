@@ -51,7 +51,7 @@ class _WarmIndex:
       3. A generation marker (``MAX(generated_at)``) and atom count used for
          staleness detection.
 
-    Controlled by the ``CARER_WARM_INDEX`` env var (default ``"1"``).
+    Controlled by the ``CAREER_WARM_INDEX`` env var (default ``"1"``).
     Set to ``"0"`` to disable caching (cold load every call).
     """
 
@@ -71,7 +71,7 @@ class _WarmIndex:
 
     @staticmethod
     def is_enabled() -> bool:
-        return os.environ.get("CARER_WARM_INDEX", "1") != "0"
+        return os.environ.get("CAREER_WARM_INDEX", "1") != "0"
 
     def ensure_warm(self, conn: sqlite3.Connection) -> None:
         """Load or validate the warm index.  No-op when disabled."""
@@ -386,7 +386,7 @@ def expand_candidates(
     Returns:
         Deduplicated list of ScoredAtom from both paths.
     """
-    # Ensure warm index is loaded (no-op when CARER_WARM_INDEX=0)
+    # Ensure warm index is loaded (no-op when CAREER_WARM_INDEX=0)
     _warm_index.ensure_warm(conn)
 
     # Semantic path

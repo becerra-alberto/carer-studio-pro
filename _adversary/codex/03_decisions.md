@@ -96,7 +96,7 @@ Never rename or remove applied migration files.
 
 ### Decision 7: 8099 is the mandated contract. No runtime URL configurability in the extension
 
-Extension always targets `http://localhost:8099`. Changing `CARER_SERVER_PORT` breaks
+Extension always targets `http://localhost:8099`. Changing `CAREER_SERVER_PORT` breaks
 the extension — documented and accepted.
 
 **Constraints:**
@@ -172,7 +172,7 @@ Lightweight durability: detect stale `running` tasks on startup and mark them `f
 - Startup recovery check goes in `server/main.py` lifespan handler
 - Generation pipeline checkpoint-resume (Epic 2) provides deeper recovery for runs — gate state persists in `run_gate_state`
 - Scoring/enrichment tasks are not resumable mid-batch — they restart from scratch (idempotent: already-scored atoms are skipped)
-- Stale threshold configurable via `CARER_TASK_STALE_THRESHOLD_SECONDS` (default: 300)
+- Stale threshold configurable via `CAREER_TASK_STALE_THRESHOLD_SECONDS` (default: 300)
 - Verify `background_tasks.started_at` column exists (migration 009) — add if missing
 - Related files: `server/main.py`, `server/tasks.py`, `pipeline/generate.py`
 

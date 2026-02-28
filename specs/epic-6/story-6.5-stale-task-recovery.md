@@ -43,7 +43,7 @@ The function:
 Add after migrations and before `yield` in the `lifespan()` async context manager:
 
 ```python
-stale_threshold = int(os.environ.get("CARER_TASK_STALE_THRESHOLD_SECONDS", "300"))
+stale_threshold = int(os.environ.get("CAREER_TASK_STALE_THRESHOLD_SECONDS", "300"))
 conn = _get_db_connection()
 try:
     recovered = mark_stale_tasks_failed(conn, stale_threshold)
@@ -55,7 +55,7 @@ finally:
 
 **3. Threshold configuration:**
 
-Environment variable `CARER_TASK_STALE_THRESHOLD_SECONDS` (default: 300 = 5 minutes). This is intentionally generous — a scoring batch of 50 atoms can take 2-3 minutes, so the threshold must exceed normal task duration.
+Environment variable `CAREER_TASK_STALE_THRESHOLD_SECONDS` (default: 300 = 5 minutes). This is intentionally generous — a scoring batch of 50 atoms can take 2-3 minutes, so the threshold must exceed normal task duration.
 
 **Schema notes:**
 
@@ -86,7 +86,7 @@ Scoring and enrichment tasks are not resumable mid-batch — they restart from s
 - **Then** the task's status remains `'failed'`
 
 ### AC5: Configurable threshold
-- **Given** `CARER_TASK_STALE_THRESHOLD_SECONDS=60` is set in the environment
+- **Given** `CAREER_TASK_STALE_THRESHOLD_SECONDS=60` is set in the environment
 - **When** a running task with `started_at` 90 seconds ago exists and the server starts
 - **Then** the task is marked as failed (threshold was 60s, task age is 90s)
 
@@ -115,4 +115,4 @@ Scoring and enrichment tasks are not resumable mid-batch — they restart from s
 
 ## Files to Create/Modify
 - `server/tasks.py` — Add `mark_stale_tasks_failed()` function (modify)
-- `server/main.py` — Call `mark_stale_tasks_failed()` in `lifespan()` after migrations, using configurable threshold from `CARER_TASK_STALE_THRESHOLD_SECONDS` (modify)
+- `server/main.py` — Call `mark_stale_tasks_failed()` in `lifespan()` after migrations, using configurable threshold from `CAREER_TASK_STALE_THRESHOLD_SECONDS` (modify)

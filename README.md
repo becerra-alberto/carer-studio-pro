@@ -1,4 +1,4 @@
-# Carer Studio Pro
+# Career Studio Pro
 
 Local-first macOS job application asset pipeline. Ingests career documents (PDF, DOCX, TXT, Markdown), breaks them into structured "atoms" stored in SQLite, captures LinkedIn job descriptions via a Chrome extension, and generates tailored resume and cover letter PDFs for each application.
 
@@ -114,10 +114,10 @@ All configuration uses environment variables with sensible defaults:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `CARER_DB_PATH` | `./data/pipeline.db` | SQLite database location |
-| `CARER_SERVER_PORT` | `8099` | FastAPI server port |
-| `CARER_LOG_PATH` | `logs/server.log` | Server log file |
-| `CARER_DEBUG` | `false` | Enable debug logging |
+| `CAREER_DB_PATH` | `./data/pipeline.db` | SQLite database location |
+| `CAREER_SERVER_PORT` | `8099` | FastAPI server port |
+| `CAREER_LOG_PATH` | `logs/server.log` | Server log file |
+| `CAREER_DEBUG` | `false` | Enable debug logging |
 
 ### Quick Start
 

@@ -123,7 +123,7 @@ class ProviderRegistry:
     def _stage_config(self, stage: str) -> tuple[str, str]:
         """Read env vars for *stage* and return (provider_type, model)."""
         # Test mode: route all stages through the mock provider.
-        if os.environ.get("CARER_TEST_MODE", "") == "1":
+        if os.environ.get("CAREER_TEST_MODE", "") == "1":
             return "mock", "mock"
         provider_env, model_env = env_var_names(stage)
         provider_type = os.environ.get(provider_env, _DEFAULT_PROVIDER_TYPE)

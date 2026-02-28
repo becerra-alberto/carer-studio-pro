@@ -36,8 +36,8 @@ def _health_always_true(self: object) -> bool:
 
 def test_get_provider_default(monkeypatch: pytest.MonkeyPatch) -> None:
     """No env vars → get_provider('scoring') returns ClaudeSubprocessProvider(haiku)."""
-    monkeypatch.delenv("CARER_SCORING_PROVIDER", raising=False)
-    monkeypatch.delenv("CARER_SCORING_MODEL", raising=False)
+    monkeypatch.delenv("CAREER_SCORING_PROVIDER", raising=False)
+    monkeypatch.delenv("CAREER_SCORING_MODEL", raising=False)
 
     registry = _fresh_registry()
     with patch.object(ClaudeSubprocessProvider, "health_check", return_value=True):
@@ -52,9 +52,9 @@ def test_get_provider_default(monkeypatch: pytest.MonkeyPatch) -> None:
 # ---------------------------------------------------------------------------
 
 def test_get_provider_custom_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    """CARER_SCORING_MODEL=sonnet → provider uses sonnet."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "sonnet")
+    """CAREER_SCORING_MODEL=sonnet → provider uses sonnet."""
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "sonnet")
 
     registry = _fresh_registry()
     with patch.object(ClaudeSubprocessProvider, "health_check", return_value=True):
@@ -70,8 +70,8 @@ def test_get_provider_custom_model(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_get_provider_default_enrichment(monkeypatch: pytest.MonkeyPatch) -> None:
     """No env vars → get_provider('enrichment') returns ClaudeSubprocessProvider(haiku)."""
-    monkeypatch.delenv("CARER_ENRICHMENT_PROVIDER", raising=False)
-    monkeypatch.delenv("CARER_ENRICHMENT_MODEL", raising=False)
+    monkeypatch.delenv("CAREER_ENRICHMENT_PROVIDER", raising=False)
+    monkeypatch.delenv("CAREER_ENRICHMENT_MODEL", raising=False)
 
     registry = _fresh_registry()
     with patch.object(ClaudeSubprocessProvider, "health_check", return_value=True):
@@ -88,8 +88,8 @@ def test_get_provider_default_enrichment(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_get_provider_caching(monkeypatch: pytest.MonkeyPatch) -> None:
     """Same (type, model) config → same object instance across stages."""
     for key in [
-        "CARER_SCORING_PROVIDER", "CARER_SCORING_MODEL",
-        "CARER_ENRICHMENT_PROVIDER", "CARER_ENRICHMENT_MODEL",
+        "CAREER_SCORING_PROVIDER", "CAREER_SCORING_MODEL",
+        "CAREER_ENRICHMENT_PROVIDER", "CAREER_ENRICHMENT_MODEL",
     ]:
         monkeypatch.delenv(key, raising=False)
 
@@ -103,10 +103,10 @@ def test_get_provider_caching(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_get_provider_different_models(monkeypatch: pytest.MonkeyPatch) -> None:
     """Different models → different provider instances."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "haiku")
-    monkeypatch.setenv("CARER_ENRICHMENT_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_ENRICHMENT_MODEL", "sonnet")
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "haiku")
+    monkeypatch.setenv("CAREER_ENRICHMENT_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_ENRICHMENT_MODEL", "sonnet")
 
     registry = _fresh_registry()
     with patch.object(ClaudeSubprocessProvider, "health_check", return_value=True):
@@ -124,8 +124,8 @@ def test_get_provider_different_models(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_unknown_provider_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     """Unknown provider type raises ValueError with available types listed."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "openai_api")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "gpt-4")
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "openai_api")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "gpt-4")
 
     registry = _fresh_registry()
     with pytest.raises(ValueError, match="openai_api"):
@@ -149,8 +149,8 @@ def test_invalid_stage_raises() -> None:
 
 def test_health_check_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
     """Failing health check for configured provider falls back to default."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "sonnet")
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "sonnet")
 
     registry = _fresh_registry()
 
@@ -171,8 +171,8 @@ def test_health_check_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_health_check_total_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     """If both configured and default providers fail health check, RuntimeError raised."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "sonnet")
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "sonnet")
 
     registry = _fresh_registry()
 
@@ -188,11 +188,11 @@ def test_health_check_total_failure(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_list_providers(monkeypatch: pytest.MonkeyPatch) -> None:
     """list_providers() returns dict mapping all stages to provider/model strings."""
     for key in [
-        "CARER_SCORING_PROVIDER", "CARER_SCORING_MODEL",
-        "CARER_ENRICHMENT_PROVIDER", "CARER_ENRICHMENT_MODEL",
-        "CARER_ADVERSARIAL_REVIEW_PROVIDER", "CARER_ADVERSARIAL_REVIEW_MODEL",
-        "CARER_COMPOSITION_PROVIDER", "CARER_COMPOSITION_MODEL",
-        "CARER_QUALITY_GATE_PROVIDER", "CARER_QUALITY_GATE_MODEL",
+        "CAREER_SCORING_PROVIDER", "CAREER_SCORING_MODEL",
+        "CAREER_ENRICHMENT_PROVIDER", "CAREER_ENRICHMENT_MODEL",
+        "CAREER_ADVERSARIAL_REVIEW_PROVIDER", "CAREER_ADVERSARIAL_REVIEW_MODEL",
+        "CAREER_COMPOSITION_PROVIDER", "CAREER_COMPOSITION_MODEL",
+        "CAREER_QUALITY_GATE_PROVIDER", "CAREER_QUALITY_GATE_MODEL",
     ]:
         monkeypatch.delenv(key, raising=False)
 
@@ -231,11 +231,11 @@ def test_get_registry_singleton() -> None:
 def test_settings_intelligence_fields(monkeypatch: pytest.MonkeyPatch) -> None:
     """Settings dataclass exposes 10 intelligence provider/model fields with defaults."""
     for key in [
-        "CARER_SCORING_PROVIDER", "CARER_SCORING_MODEL",
-        "CARER_ENRICHMENT_PROVIDER", "CARER_ENRICHMENT_MODEL",
-        "CARER_ADVERSARIAL_REVIEW_PROVIDER", "CARER_ADVERSARIAL_REVIEW_MODEL",
-        "CARER_COMPOSITION_PROVIDER", "CARER_COMPOSITION_MODEL",
-        "CARER_QUALITY_GATE_PROVIDER", "CARER_QUALITY_GATE_MODEL",
+        "CAREER_SCORING_PROVIDER", "CAREER_SCORING_MODEL",
+        "CAREER_ENRICHMENT_PROVIDER", "CAREER_ENRICHMENT_MODEL",
+        "CAREER_ADVERSARIAL_REVIEW_PROVIDER", "CAREER_ADVERSARIAL_REVIEW_MODEL",
+        "CAREER_COMPOSITION_PROVIDER", "CAREER_COMPOSITION_MODEL",
+        "CAREER_QUALITY_GATE_PROVIDER", "CAREER_QUALITY_GATE_MODEL",
     ]:
         monkeypatch.delenv(key, raising=False)
 
@@ -255,9 +255,9 @@ def test_settings_intelligence_fields(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_settings_intelligence_fields_custom(monkeypatch: pytest.MonkeyPatch) -> None:
     """Settings reads intelligence provider env vars correctly."""
-    monkeypatch.setenv("CARER_SCORING_PROVIDER", "claude_subprocess")
-    monkeypatch.setenv("CARER_SCORING_MODEL", "sonnet")
-    monkeypatch.setenv("CARER_QUALITY_GATE_MODEL", "opus")
+    monkeypatch.setenv("CAREER_SCORING_PROVIDER", "claude_subprocess")
+    monkeypatch.setenv("CAREER_SCORING_MODEL", "sonnet")
+    monkeypatch.setenv("CAREER_QUALITY_GATE_MODEL", "opus")
 
     s = Settings()
 

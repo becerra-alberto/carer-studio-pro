@@ -156,7 +156,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 
 ## SQLite Conventions
 
-- Single file at configurable path (default: `./data/pipeline.db` relative to repo root; override with `CARER_DB_PATH`).
+- Single file at configurable path (default: `./data/pipeline.db` relative to repo root; override with `CAREER_DB_PATH`).
 - All schema changes via numbered migrations in `/db/migrations/` — `{NNN}_{description}.sql`.
 - Server applies pending migrations on startup.
 - No ad-hoc `ALTER TABLE` or `CREATE TABLE` in application code.
@@ -185,7 +185,7 @@ Empty required fields = validation failure. Check for empty strings, not just st
 
 **General rules:**
 - No test makes real network requests (no live LinkedIn, no live Claude API).
-- No test reads from or writes to the real DB at `data/pipeline.db` or any user directory. Tests must set `CARER_DB_PATH` to a temp path.
+- No test reads from or writes to the real DB at `data/pipeline.db` or any user directory. Tests must set `CAREER_DB_PATH` to a temp path.
 - Each test uses an isolated temp SQLite database.
 - Full suite must pass from cold clone after dependency install.
 

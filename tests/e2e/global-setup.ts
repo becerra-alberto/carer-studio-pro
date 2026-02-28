@@ -8,7 +8,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-const TEST_PORT = parseInt(process.env.CARER_TEST_PORT ?? "18099", 10);
+const TEST_PORT = parseInt(process.env.CAREER_TEST_PORT ?? "18099", 10);
 const STATE_FILE = path.join(__dirname, ".test-state.json");
 const HEALTH_URL = `http://localhost:${TEST_PORT}/status`;
 const MAX_WAIT_MS = 15_000;
@@ -59,8 +59,8 @@ export default async function globalSetup(): Promise<void> {
     {
       env: {
         ...process.env,
-        CARER_DB_PATH: tmpDbPath,
-        CARER_SERVER_PORT: String(TEST_PORT),
+        CAREER_DB_PATH: tmpDbPath,
+        CAREER_SERVER_PORT: String(TEST_PORT),
       },
       stdio: "pipe",
       detached: true,

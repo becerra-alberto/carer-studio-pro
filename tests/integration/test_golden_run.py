@@ -335,7 +335,7 @@ def skip_hitl_result(tmp_path):
             "pipeline.generate.load_prompt",
             return_value=("tmpl", "/prompts/p.md", "abc123"),
         ),
-        patch.dict(os.environ, {"CARER_DELIVERY_BASE_PATH": str(delivery_base)}),
+        patch.dict(os.environ, {"CAREER_DELIVERY_BASE_PATH": str(delivery_base)}),
     ):
         # Replace stdin with /dev/null to prove no interactive input needed
         devnull = open(os.devnull, "r")  # noqa: SIM115
@@ -630,7 +630,7 @@ def golden_result(tmp_path_factory):
             return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
         ),
         patch.dict(os.environ, {
-            "CARER_DELIVERY_BASE_PATH": str(delivery_base),
+            "CAREER_DELIVERY_BASE_PATH": str(delivery_base),
             "GOLDEN_FIXTURE_DIR": str(GOLDEN_DIR),
         }),
     ):
@@ -953,7 +953,7 @@ def test_golden_run_deterministic(golden_result):
             return_value=(str(render_dir / "cl.html"), str(cl_pdf)),
         ),
         patch.dict(os.environ, {
-            "CARER_DELIVERY_BASE_PATH": str(delivery_base),
+            "CAREER_DELIVERY_BASE_PATH": str(delivery_base),
             "GOLDEN_FIXTURE_DIR": str(GOLDEN_DIR),
         }),
     ):

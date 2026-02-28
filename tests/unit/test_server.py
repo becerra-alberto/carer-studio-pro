@@ -32,9 +32,9 @@ from pipeline.llm import LLMInvocationError
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    """Remove all CARER_* env vars so each test starts from defaults."""
+    """Remove all CAREER_* env vars so each test starts from defaults."""
     for key in list(os.environ):
-        if key.startswith("CARER_"):
+        if key.startswith("CAREER_"):
             monkeypatch.delenv(key)
 
 
@@ -42,8 +42,8 @@ def _clean_env(monkeypatch):
 def tmp_db(tmp_path, monkeypatch):
     """Provide a temp DB path and configure the server to use it."""
     db_file = str(tmp_path / "test.db")
-    monkeypatch.setenv("CARER_DB_PATH", db_file)
-    monkeypatch.setenv("CARER_LOG_PATH", str(tmp_path / "server.log"))
+    monkeypatch.setenv("CAREER_DB_PATH", db_file)
+    monkeypatch.setenv("CAREER_LOG_PATH", str(tmp_path / "server.log"))
     return db_file
 
 
@@ -164,13 +164,13 @@ class TestServerConfig:
         assert cfg.debug is False
 
     def test_env_override_port(self, monkeypatch):
-        monkeypatch.setenv("CARER_SERVER_PORT", "9000")
+        monkeypatch.setenv("CAREER_SERVER_PORT", "9000")
         from server.config import ServerConfig
         cfg = ServerConfig()
         assert cfg.port == 9000
 
     def test_env_override_db_path(self, monkeypatch):
-        monkeypatch.setenv("CARER_DB_PATH", "/tmp/custom.db")
+        monkeypatch.setenv("CAREER_DB_PATH", "/tmp/custom.db")
         from server.config import ServerConfig
         cfg = ServerConfig()
         assert cfg.db_path == "/tmp/custom.db"

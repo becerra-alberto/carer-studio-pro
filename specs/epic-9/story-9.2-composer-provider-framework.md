@@ -12,7 +12,7 @@ depends_on: []
 # Story 9.2 — Composer Provider Framework
 
 ## User Story
-As a pipeline developer, I want the composer to route LLM calls through the intelligence provider framework so that the composition model can be configured via `CARER_COMPOSITION_PROVIDER` and `CARER_COMPOSITION_MODEL` environment variables, matching every other pipeline stage.
+As a pipeline developer, I want the composer to route LLM calls through the intelligence provider framework so that the composition model can be configured via `CAREER_COMPOSITION_PROVIDER` and `CAREER_COMPOSITION_MODEL` environment variables, matching every other pipeline stage.
 
 ## Technical Context
 
@@ -47,7 +47,7 @@ raw_result = json.loads(raw_response)  # provider returns raw string; caller par
 
 ### Changes to `compose_resume()` and `compose_cover_letter()`
 
-1. **Remove `claude_cli` parameter** from both function signatures. The `claude_cli` parameter was a testing backdoor for controlling the `claude -p` binary path. With the provider framework, test isolation is achieved by setting `CARER_TEST_MODE=1` (routes to `MockIntelligenceProvider`) or by injecting a mock provider into the registry.
+1. **Remove `claude_cli` parameter** from both function signatures. The `claude_cli` parameter was a testing backdoor for controlling the `claude -p` binary path. With the provider framework, test isolation is achieved by setting `CAREER_TEST_MODE=1` (routes to `MockIntelligenceProvider`) or by injecting a mock provider into the registry.
 
 2. **Add optional `provider` parameter** to both functions for direct injection in tests:
    ```python
@@ -79,7 +79,7 @@ Remove `_load_enrichments()` (lines 355-388) and `_build_enriched_atoms_json()` 
 ## Acceptance Criteria
 
 ### AC1: Composer uses provider framework
-- **Given** `CARER_COMPOSITION_PROVIDER=claude_subprocess` and `CARER_COMPOSITION_MODEL=sonnet`
+- **Given** `CAREER_COMPOSITION_PROVIDER=claude_subprocess` and `CAREER_COMPOSITION_MODEL=sonnet`
 - **When** `compose_resume()` is called
 - **Then** the LLM invocation goes through `get_registry().get_provider(IntelligenceStage.COMPOSITION)` with model `"sonnet"`
 
@@ -103,8 +103,8 @@ Remove `_load_enrichments()` (lines 355-388) and `_build_enriched_atoms_json()` 
 - **When** searching for `_load_enrichments` or `_build_enriched_atoms_json`
 - **Then** neither function exists in the file
 
-### AC6: CARER_COMPOSITION_MODEL controls model
-- **Given** `CARER_COMPOSITION_MODEL=opus` is set
+### AC6: CAREER_COMPOSITION_MODEL controls model
+- **Given** `CAREER_COMPOSITION_MODEL=opus` is set
 - **When** `compose_resume()` is called
 - **Then** the provider's model is `"opus"` (verified via mock provider's recorded invocations)
 
@@ -120,7 +120,7 @@ Remove `_load_enrichments()` (lines 355-388) and `_build_enriched_atoms_json()` 
 - `test_compose_cover_letter_uses_provider` — Same as above for cover letter path
 - `test_compose_resume_provider_injection` — Pass `provider=mock_provider` directly, verify it is used instead of registry lookup
 - `test_repair_composition_uses_provider` — Trigger repair path, verify repair LLM call goes through provider framework
-- `test_composition_model_env_var` — Set `CARER_COMPOSITION_MODEL=sonnet`, verify provider resolved with that model
+- `test_composition_model_env_var` — Set `CAREER_COMPOSITION_MODEL=sonnet`, verify provider resolved with that model
 - `test_dead_helpers_removed` — Assert `_load_enrichments` and `_build_enriched_atoms_json` are not in `dir(composer)` or not callable
 - `test_compose_resume_no_claude_cli_param` — Verify `claude_cli` is not in `compose_resume.__code__.co_varnames`
 - `test_json_parsing_handles_code_fences` — Provider returns JSON wrapped in markdown code fences, verify composer extracts and parses correctly

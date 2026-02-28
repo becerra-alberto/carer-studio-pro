@@ -66,7 +66,7 @@ All tests below are implemented in `tests/e2e/test_intelligence_api.py`:
 5. `test_intelligence_providers_schema` — GET /intelligence/providers, validate each provider entry has required fields (provider_type, description)
 
 ### Mocking Strategy
-- `GET /intelligence/status` runs live health checks which invoke `claude --version` via subprocess (see Story 1.2 AC6). In e2e tests, the server is a separate subprocess — patching `subprocess.run` in the test process has no effect on the server. Use the same `CARER_TEST_MODE=1` env-var-based MockProvider mechanism established in Story 5.2 to ensure the server registers a MockProvider whose `health_check()` returns `True` without calling any subprocess.
+- `GET /intelligence/status` runs live health checks which invoke `claude --version` via subprocess (see Story 1.2 AC6). In e2e tests, the server is a separate subprocess — patching `subprocess.run` in the test process has no effect on the server. Use the same `CAREER_TEST_MODE=1` env-var-based MockProvider mechanism established in Story 5.2 to ensure the server registers a MockProvider whose `health_check()` returns `True` without calling any subprocess.
 - No database fixtures needed for either endpoint.
 
 ## Files to Create/Modify

@@ -977,7 +977,7 @@ class TestWarmIndex:
 
     def test_warm_index_first_load(self, temp_db, monkeypatch):
         """First expand_candidates call loads model, builds matrix, sets marker."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aids = []
         for i in range(3):
@@ -1003,7 +1003,7 @@ class TestWarmIndex:
 
     def test_warm_index_reuse(self, temp_db, monkeypatch):
         """Second call within same session reuses model (no reload)."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aid = _insert_atom(temp_db, text_canonical="Python developer")
         _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
@@ -1024,7 +1024,7 @@ class TestWarmIndex:
 
     def test_warm_index_invalidation(self, temp_db, monkeypatch):
         """New embedding with newer generated_at triggers full reload."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aid = _insert_atom(temp_db, text_canonical="Python developer")
         _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
@@ -1061,11 +1061,11 @@ class TestWarmIndex:
             expand_candidates(temp_db, analysis)
             assert mock_cls.call_count == 2  # reloaded
 
-    # ---- AC4: CARER_WARM_INDEX=0 disables caching ----
+    # ---- AC4: CAREER_WARM_INDEX=0 disables caching ----
 
     def test_warm_index_disabled(self, temp_db, monkeypatch):
-        """When CARER_WARM_INDEX=0, model is loaded fresh every call."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        """When CAREER_WARM_INDEX=0, model is loaded fresh every call."""
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
 
         aid = _insert_atom(temp_db, text_canonical="Python developer")
         _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
@@ -1088,7 +1088,7 @@ class TestWarmIndex:
 
     def test_warm_index_staleness_check_query(self, temp_db, monkeypatch):
         """On a warm hit, only a single staleness-check query is executed."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aid = _insert_atom(temp_db, text_canonical="Python developer")
         _insert_embedding(temp_db, aid, _random_unit_vector(384, seed=1))
@@ -1112,7 +1112,7 @@ class TestWarmIndex:
 
     def test_warm_index_empty_embeddings(self, temp_db, monkeypatch):
         """When atom_embeddings is empty, expand_candidates returns gracefully."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         # Create atoms with keyword match but no embeddings
         _insert_atom(temp_db, text_canonical="Python aws kubernetes developer")
@@ -1132,7 +1132,7 @@ class TestWarmIndex:
 
     def test_warm_index_excludes_retired_atoms(self, temp_db, monkeypatch):
         """Retiring an atom triggers rebuild; matrix excludes retired atom."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aids = []
         for i in range(3):
@@ -1162,7 +1162,7 @@ class TestWarmIndex:
 
     def test_warm_index_retirement_staleness(self, temp_db, monkeypatch):
         """Retirement (without embedding changes) is detected as stale."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "1")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "1")
 
         aids = []
         for i in range(3):
@@ -1253,7 +1253,7 @@ class TestPreferEnriched:
 
     def _expand_with_keywords_only(self, conn, analysis, monkeypatch, prefer_enriched=True):
         """Helper: expand_candidates with warm index disabled and zero embedding (no semantic path)."""
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
         zero_vec = np.zeros(384, dtype=np.float32)
         with patch(
             "pipeline.hybrid_retriever._build_query_embedding",
@@ -1292,7 +1292,7 @@ class TestPreferEnriched:
         _insert_enrichment(temp_db, aid, "Engineered high-throughput Python API")
 
         analysis = _make_expansion_analysis(keywords=["python"])
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
         zero_vec = np.zeros(384, dtype=np.float32)
         with patch(
             "pipeline.hybrid_retriever._build_query_embedding",
@@ -1358,7 +1358,7 @@ class TestPreferEnriched:
         conn.commit()
 
         analysis = _make_expansion_analysis(keywords=["python"])
-        monkeypatch.setenv("CARER_WARM_INDEX", "0")
+        monkeypatch.setenv("CAREER_WARM_INDEX", "0")
         zero_vec = np.zeros(384, dtype=np.float32)
         with patch(
             "pipeline.hybrid_retriever._build_query_embedding",

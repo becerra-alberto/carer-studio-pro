@@ -1,4 +1,4 @@
-# Carer Studio Pro -- OSS Readiness Report
+# Career Studio Pro -- OSS Readiness Report
 
 **Date:** 2026-02-27
 **Branch:** `oss-prep/ready`
@@ -9,7 +9,7 @@
 
 ## Executive Summary
 
-Carer Studio Pro has undergone a comprehensive 9-phase open-source preparation process. The repository is substantially ready for public release. All critical and high-severity findings have been resolved: personal career documents were purged from history, git author email was rewritten to a noreply address, private submodules were removed or converted, and hardcoded developer paths were replaced throughout committed blobs.
+Career Studio Pro has undergone a comprehensive 9-phase open-source preparation process. The repository is substantially ready for public release. All critical and high-severity findings have been resolved: personal career documents were purged from history, git author email was rewritten to a noreply address, private submodules were removed or converted, and hardcoded developer paths were replaced throughout committed blobs.
 
 31 findings were identified across 8 phases. Of these, 20 have been fully resolved. The remaining 11 open items are all medium or low severity and fall into three categories: (1) minor PII remnants in non-critical files (a real name in a GUI prototype component and collaboration docs), (2) cosmetic/tooling gaps (missing linting config, extension manifest name mismatch), and (3) an accepted-risk transitive dependency (lightningcss MPL-2.0 via Tailwind). None of these block a public release.
 
@@ -40,7 +40,7 @@ The repository is ready to publish with the understanding that the open items li
 | S6-5 | LOW | 6 | Missing CODEOWNERS | Generated |
 | S6-6 | HIGH | 6 | Private submodules would fail for public consumers | Resolved (removed/converted) |
 | S7-2 | LOW | 7 | Similar GitHub repo name exists | Different domain, no conflict |
-| S7-3 | LOW | 7 | Package name availability | carer-studio-pro available on PyPI and npm |
+| S7-3 | LOW | 7 | Package name availability | career-studio-pro available on PyPI and npm |
 | S7-5 | LOW | 7 | Telemetry/analytics check | Clean -- none found |
 | S7-6 | LOW | 7 | Trademark check | No conflicts found |
 
@@ -57,7 +57,7 @@ The repository is ready to publish with the understanding that the open items li
 | S4-3 | LOW | 4 | No Python linter configured | Add ruff lint rules to pyproject.toml |
 | S4-4 | LOW | 4 | No Python type checker configured | Add mypy/pyright config |
 | S5-1* | LOW | 5 | README missing demo screenshot | Add terminal output or screenshot |
-| S7-1 | MEDIUM | 7 | Extension manifest name "Job App Asset Pipeline" does not match project name | Rename to "Carer Studio Pro" in manifest.json |
+| S7-1 | MEDIUM | 7 | Extension manifest name "Job App Asset Pipeline" does not match project name | Rename to "Career Studio Pro" in manifest.json |
 | S7-4 | LOW | 7 | Extension ID in one internal spec file | Acceptable -- internal reference only |
 | S7-7 | LOW | 7 | Internal tool references in CLAUDE.md | Acceptable -- development tooling context |
 
@@ -121,7 +121,7 @@ The repository is ready to publish with the understanding that the open items li
 1. **S2-2:** Replace "Alberto Becerra" with a placeholder name in `gh-GAS-Career-Studio-Pro/src/views/Pipeline.tsx:798`
 2. **S2-3:** Replace real name in `_gui_project/gas_phase2_round5_brief.md:164` and `_gui_project/rounds/round-5.md:20`
 3. **S2-4:** Change `john.smith@email.com` to `john.smith@example.com` in `prompts/atomizer_v1.md:272`
-4. **S7-1:** Rename extension in `extension/manifest.json` from "Job App Asset Pipeline" to "Carer Studio Pro"
+4. **S7-1:** Rename extension in `extension/manifest.json` from "Job App Asset Pipeline" to "Career Studio Pro"
 
 ### Nice to Have (can be done post-launch)
 

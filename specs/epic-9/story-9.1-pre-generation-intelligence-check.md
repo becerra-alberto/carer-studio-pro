@@ -43,7 +43,7 @@ def ensure_atoms_ready(
     """
 ```
 
-**Model preference forwarding (Decision 1):** If the generate request includes `scoring_model` or `enrichment_model` overrides, `ensure_atoms_ready()` temporarily sets the corresponding `CARER_SCORING_MODEL` or `CARER_ENRICHMENT_MODEL` env vars (or constructs providers directly) to forward the preference to the batch calls.
+**Model preference forwarding (Decision 1):** If the generate request includes `scoring_model` or `enrichment_model` overrides, `ensure_atoms_ready()` temporarily sets the corresponding `CAREER_SCORING_MODEL` or `CAREER_ENRICHMENT_MODEL` env vars (or constructs providers directly) to forward the preference to the batch calls.
 
 **Audit trail (Decision 11):** Auto-triggered scoring and enrichment records `triggered_by = "auto_orchestration"` in the `atom_scores` and `enriched_atoms` rows. This requires migration 020 from Story 6.6 to have been applied (adds `triggered_by TEXT` column to both tables).
 

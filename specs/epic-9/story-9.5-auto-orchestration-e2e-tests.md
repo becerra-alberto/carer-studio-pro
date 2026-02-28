@@ -16,13 +16,13 @@ As a developer, I want a comprehensive end-to-end test suite for the auto score-
 
 ## Technical Context
 
-This story creates a full E2E test suite that exercises the orchestration flow against a real FastAPI server subprocess running with `CARER_TEST_MODE=1` (which routes all intelligence stages through `MockIntelligenceProvider`). The mock provider returns deterministic JSON responses that pass schema validation, allowing the pipeline to complete end-to-end without real LLM calls.
+This story creates a full E2E test suite that exercises the orchestration flow against a real FastAPI server subprocess running with `CAREER_TEST_MODE=1` (which routes all intelligence stages through `MockIntelligenceProvider`). The mock provider returns deterministic JSON responses that pass schema validation, allowing the pipeline to complete end-to-end without real LLM calls.
 
 ### Test Infrastructure
 
 **Server port:** 18105 (dedicated to orchestration E2E tests, avoids conflicts with other test suites).
 
-**Server subprocess:** Started via the same pattern used by existing e2e tests — launch the FastAPI server as a subprocess with `CARER_TEST_MODE=1`, `CARER_DB_PATH` pointing to a temp DB, and `CARER_SERVER_PORT=18105`. Wait for `GET /status` to return 200 before running tests. Tear down after the test module completes.
+**Server subprocess:** Started via the same pattern used by existing e2e tests — launch the FastAPI server as a subprocess with `CAREER_TEST_MODE=1`, `CAREER_DB_PATH` pointing to a temp DB, and `CAREER_SERVER_PORT=18105`. Wait for `GET /status` to return 200 before running tests. Tear down after the test module completes.
 
 **SSE test client:** Reuses the async SSE test client from `tests/e2e/helpers/sse_client.py` (created by Story 6.4). The client connects to `GET /api/v1/events/stream` and collects events into a buffer that test assertions can query.
 
@@ -41,7 +41,7 @@ This story creates a full E2E test suite that exercises the orchestration flow a
 
 3. **Skip when current:** Seed atoms with current scores and enrichments. Trigger generate. Verify no new `atom_scores` or `enriched_atoms` rows were created (count stays the same).
 
-4. **Composer uses provider framework:** Trigger generate with `CARER_TEST_MODE=1`. Verify the run completes successfully, confirming that the composer routed through `MockIntelligenceProvider` (not `llm.invoke()`). The mock provider's deterministic responses should produce valid composition output.
+4. **Composer uses provider framework:** Trigger generate with `CAREER_TEST_MODE=1`. Verify the run completes successfully, confirming that the composer routed through `MockIntelligenceProvider` (not `llm.invoke()`). The mock provider's deterministic responses should produce valid composition output.
 
 5. **Quality gate receives enrichments:** Seed atoms with enrichments. Trigger generate. Verify the quality gate stage ran (check timing breakdown includes `quality_gate_ms`). The mock provider's quality evaluator response should reference enrichment data.
 
@@ -69,7 +69,7 @@ This story creates a full E2E test suite that exercises the orchestration flow a
 - **Then** no new scoring or enrichment rows are created
 
 ### AC4: Provider framework E2E
-- **Given** `CARER_TEST_MODE=1` (mock provider)
+- **Given** `CAREER_TEST_MODE=1` (mock provider)
 - **When** generation is triggered
 - **Then** the run completes with `status = "success"` and output PDFs are generated
 
@@ -102,7 +102,7 @@ This story creates a full E2E test suite that exercises the orchestration flow a
 - `test_auto_score_before_retrieval` — Seed unscored atoms, trigger generate, verify `atom_scores` rows with `triggered_by = "auto_orchestration"`
 - `test_auto_enrich_after_scoring` — Seed scored but unenriched atoms, trigger generate, verify `enriched_atoms` rows with `triggered_by = "auto_orchestration"`
 - `test_skip_when_all_current` — Seed fully scored/enriched atoms, trigger generate, verify no new rows in `atom_scores` or `enriched_atoms`
-- `test_composer_provider_framework_e2e` — Trigger generate with `CARER_TEST_MODE=1`, verify `status = "success"` and output files exist
+- `test_composer_provider_framework_e2e` — Trigger generate with `CAREER_TEST_MODE=1`, verify `status = "success"` and output files exist
 - `test_quality_gate_receives_enrichments_e2e` — Seed enrichments, trigger generate, verify `quality_gate_ms` in timing
 - `test_enrichment_version_in_selections` — Seed enrichments at known version, verify `run_selections.enrichment_version` after generate
 - `test_sse_scoring_enrichment_events` — Connect SSE client, trigger generate with unscored atoms, assert `run.stage_entered` events received for scoring and enrichment

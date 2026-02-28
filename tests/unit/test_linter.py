@@ -437,8 +437,8 @@ def test_syllable_count_heuristic():
 
 
 def test_thresholds_from_settings(monkeypatch):
-    """CARER_KEYWORD_COVERAGE_THRESHOLD=0.50 → 55% coverage passes."""
-    monkeypatch.setenv("CARER_KEYWORD_COVERAGE_THRESHOLD", "0.50")
+    """CAREER_KEYWORD_COVERAGE_THRESHOLD=0.50 → 55% coverage passes."""
+    monkeypatch.setenv("CAREER_KEYWORD_COVERAGE_THRESHOLD", "0.50")
     settings = Settings()
 
     keywords = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]

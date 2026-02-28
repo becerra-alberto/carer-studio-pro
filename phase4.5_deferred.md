@@ -17,7 +17,7 @@ architectural changes — the `IntelligenceProvider` protocol and `ProviderRegis
 designed for this.
 
 **To resume:**
-- Set env vars: `CARER_OPENAI_API_KEY`, `CARER_ANTHROPIC_API_KEY`, etc.
+- Set env vars: `CAREER_OPENAI_API_KEY`, `CAREER_ANTHROPIC_API_KEY`, etc.
 - Implement `pipeline/intelligence/http_api.py`
 - Add provider config entries in `pipeline/intelligence/config.py`
 - Register in `ProviderRegistry`

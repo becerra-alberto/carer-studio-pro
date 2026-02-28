@@ -217,7 +217,7 @@ Keep the `sentence-transformers` model and the atom embedding matrix in memory f
 - On subsequent retrieval calls, reuse the cached model and matrix.
 - If `atom_embeddings` has been modified since the last load (detected via a generation counter or MAX(generated_at) comparison), invalidate and reload.
 - The warm index is used by `hybrid_retriever.py` (`expand_candidates`). The public API remains unchanged.
-- Add `CARER_WARM_INDEX` env var (default `1`). Set to `0` to disable warm indexing (cold load on every call, for testing).
+- Add `CAREER_WARM_INDEX` env var (default `1`). Set to `0` to disable warm indexing (cold load on every call, for testing).
 
 **FR-5: Streamlined HITL Gate UX**
 Modify all three HITL gates (A, B, C) in `pipeline/hitl.py`:
@@ -748,7 +748,7 @@ PRAGMA foreign_keys = ON;
 ### General Rules (Inherited)
 
 - No test makes real network requests.
-- No test reads from or writes to the real DB. Tests set `CARER_DB_PATH` to a temp path.
+- No test reads from or writes to the real DB. Tests set `CAREER_DB_PATH` to a temp path.
 - Each test uses an isolated temp SQLite database.
 - Full suite must pass from cold clone after dependency install.
 - `claude -p` calls mocked via test shim returning pre-defined JSON.

@@ -7,9 +7,9 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch):
-    """Remove all CARER_* env vars so each test starts from defaults."""
+    """Remove all CAREER_* env vars so each test starts from defaults."""
     for key in list(os.environ):
-        if key.startswith("CARER_"):
+        if key.startswith("CAREER_"):
             monkeypatch.delenv(key)
 
 
@@ -25,7 +25,7 @@ def test_settings_defaults():
 
 
 def test_settings_env_override(monkeypatch):
-    monkeypatch.setenv("CARER_DB_PATH", "/tmp/custom.db")
+    monkeypatch.setenv("CAREER_DB_PATH", "/tmp/custom.db")
     from pipeline.config import Settings
 
     s = Settings()
@@ -40,7 +40,7 @@ def test_settings_port_is_int():
 
 
 def test_settings_debug_flag_parsing_true(monkeypatch):
-    monkeypatch.setenv("CARER_DEBUG", "true")
+    monkeypatch.setenv("CAREER_DEBUG", "true")
     from pipeline.config import Settings
 
     s = Settings()
@@ -48,7 +48,7 @@ def test_settings_debug_flag_parsing_true(monkeypatch):
 
 
 def test_settings_debug_flag_parsing_zero(monkeypatch):
-    monkeypatch.setenv("CARER_DEBUG", "0")
+    monkeypatch.setenv("CAREER_DEBUG", "0")
     from pipeline.config import Settings
 
     s = Settings()
@@ -75,7 +75,7 @@ def test_warm_index_default():
 
 
 def test_warm_index_disabled(monkeypatch):
-    monkeypatch.setenv("CARER_WARM_INDEX", "0")
+    monkeypatch.setenv("CAREER_WARM_INDEX", "0")
     from pipeline.config import Settings
 
     s = Settings()
@@ -83,7 +83,7 @@ def test_warm_index_disabled(monkeypatch):
 
 
 def test_warm_index_enabled_explicit(monkeypatch):
-    monkeypatch.setenv("CARER_WARM_INDEX", "1")
+    monkeypatch.setenv("CAREER_WARM_INDEX", "1")
     from pipeline.config import Settings
 
     s = Settings()
@@ -101,7 +101,7 @@ def test_cache_enabled_default():
 
 
 def test_cache_enabled_disabled(monkeypatch):
-    monkeypatch.setenv("CARER_CACHE_ENABLED", "0")
+    monkeypatch.setenv("CAREER_CACHE_ENABLED", "0")
     from pipeline.config import Settings
 
     s = Settings()
@@ -109,7 +109,7 @@ def test_cache_enabled_disabled(monkeypatch):
 
 
 def test_cache_enabled_explicit(monkeypatch):
-    monkeypatch.setenv("CARER_CACHE_ENABLED", "1")
+    monkeypatch.setenv("CAREER_CACHE_ENABLED", "1")
     from pipeline.config import Settings
 
     s = Settings()

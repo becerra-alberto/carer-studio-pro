@@ -12,7 +12,7 @@ Health check mocking: GET /intelligence/status calls provider.health_check()
 which normally runs `claude --version`. The endpoint catches all exceptions and
 returns healthy=False on failure — it always returns HTTP 200 regardless. The
 tests assert field presence and types (healthy is a bool), not that healthy is
-True. CARER_TEST_MODE=1 is passed to the server env for forward compatibility
+True. CAREER_TEST_MODE=1 is passed to the server env for forward compatibility
 with the MockProvider mechanism established in Story 5.2.
 
 Story 5.3 — AC1 through AC5.
@@ -95,7 +95,7 @@ def intelligence_server(tmp_path_factory):
     """Spawn the FastAPI server with an isolated temp DB for intelligence tests.
 
     No DB seeding is needed — both endpoints are config-driven, not data-driven.
-    Sets CARER_TEST_MODE=1 for forward compatibility with the MockProvider
+    Sets CAREER_TEST_MODE=1 for forward compatibility with the MockProvider
     mechanism so that if the server supports it, health checks return True
     without invoking `claude --version`.
 
@@ -111,15 +111,15 @@ def intelligence_server(tmp_path_factory):
 
     env = {
         **os.environ,
-        "CARER_DB_PATH": db_path,
-        "CARER_SERVER_PORT": str(TEST_PORT),
-        "CARER_LOG_PATH": log_path,
+        "CAREER_DB_PATH": db_path,
+        "CAREER_SERVER_PORT": str(TEST_PORT),
+        "CAREER_LOG_PATH": log_path,
         # Forward-compatible: if Story 5.2 MockProvider mechanism exists, the
         # server will register a mock provider whose health_check() returns True
         # without calling claude --version. If not yet implemented, the server
         # ignores this var and health_check() may return False — tests still pass
         # because assertions only check field presence and type, not healthy=True.
-        "CARER_TEST_MODE": "1",
+        "CAREER_TEST_MODE": "1",
     }
 
     proc = subprocess.Popen(

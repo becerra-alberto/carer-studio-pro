@@ -25,7 +25,7 @@ Create `tests/e2e/test_enrichment_api.py` following the existing e2e test patter
   - Atoms with enrichment but no scores (partially processed)
   - Atoms with neither enrichment nor scores (pending)
   - At least one flagged atom (review_status or quality flag set)
-- **LLM mocking for batch endpoints:** The batch enrich/score endpoints trigger background tasks that call the enrichment/scoring pipelines, which ultimately invoke `claude -p` through the intelligence provider layer. **Important:** Patching `subprocess.run` in the test process does NOT affect the server subprocess (they are separate processes). Instead, mock LLM calls by configuring the server subprocess to use a test-compatible provider via environment variables. Set `CARER_SCORING_PROVIDER=claude_subprocess`, `CARER_SCORING_MODEL=haiku`, and `CARER_ENRICHMENT_PROVIDER=claude_subprocess`, `CARER_ENRICHMENT_MODEL=haiku` in the server subprocess environment, then intercept at the subprocess level within the server process. The recommended approach is to set `CARER_TEST_MODE=1` (or equivalent) which causes the server startup to register a MockProvider that returns pre-canned JSON responses instead of calling `claude -p`. This test fixture must be defined in `server/__init__.py` or `server/main.py` startup path and check for the env var.
+- **LLM mocking for batch endpoints:** The batch enrich/score endpoints trigger background tasks that call the enrichment/scoring pipelines, which ultimately invoke `claude -p` through the intelligence provider layer. **Important:** Patching `subprocess.run` in the test process does NOT affect the server subprocess (they are separate processes). Instead, mock LLM calls by configuring the server subprocess to use a test-compatible provider via environment variables. Set `CAREER_SCORING_PROVIDER=claude_subprocess`, `CAREER_SCORING_MODEL=haiku`, and `CAREER_ENRICHMENT_PROVIDER=claude_subprocess`, `CAREER_ENRICHMENT_MODEL=haiku` in the server subprocess environment, then intercept at the subprocess level within the server process. The recommended approach is to set `CAREER_TEST_MODE=1` (or equivalent) which causes the server startup to register a MockProvider that returns pre-canned JSON responses instead of calling `claude -p`. This test fixture must be defined in `server/__init__.py` or `server/main.py` startup path and check for the env var.
 - **Polling pattern:** For POST /atoms/enrich and POST /atoms/score, the test must poll `GET /tasks/{task_id}` until the task completes or a timeout is hit. Use a retry loop with a short sleep (e.g., 0.5s intervals, 30s max).
 
 The test file should be self-contained: it seeds its own data, runs assertions, and cleans up. No dependency on user_docs or real career data.
@@ -94,7 +94,7 @@ All tests below are implemented in `tests/e2e/test_enrichment_api.py`:
 8. `test_batch_score_creates_task` — POST /atoms/score, assert 202 with task_id, poll until completed
 
 ### Database Seeding Strategy
-- Use direct SQLite inserts into the test database (path from CARER_DB_PATH env var)
+- Use direct SQLite inserts into the test database (path from CAREER_DB_PATH env var)
 - Insert into `atoms`, enrichment table, and scores table as needed per test
 - Each test function or fixture ensures the required rows exist before making HTTP calls
 - Cleanup is handled by test database teardown (temp database per test run)

@@ -408,7 +408,7 @@ async def lifespan(app):
     # Apply migrations
     # ...
     # Recovery: mark stale running tasks as failed
-    stale_threshold = int(os.environ.get("CARER_TASK_STALE_THRESHOLD_SECONDS", "300"))
+    stale_threshold = int(os.environ.get("CAREER_TASK_STALE_THRESHOLD_SECONDS", "300"))
     mark_stale_tasks_failed(conn, stale_threshold)
     yield
 ```
@@ -729,8 +729,8 @@ raw_result = provider.invoke(prompt, output_schema=schema)
 ```
 
 The `claude_cli` parameter in `compose_resume()` and `compose_cover_letter()` is
-replaced by the provider lookup. The `CARER_COMPOSITION_PROVIDER` and
-`CARER_COMPOSITION_MODEL` env vars (already defined in `intelligence/config.py`)
+replaced by the provider lookup. The `CAREER_COMPOSITION_PROVIDER` and
+`CAREER_COMPOSITION_MODEL` env vars (already defined in `intelligence/config.py`)
 now actually control which model composes the output.
 
 Remove or deprecate the dead helper functions `_load_enrichments()` and
@@ -1785,7 +1785,7 @@ CREATE INDEX idx_atom_review_history_atom_id ON atom_review_history(atom_id);
 - [ ] Auto-triggered scoring records `triggered_by = "auto_orchestration"` and `provider_name`/`model_name` (Decisions 1, 11)
 - [ ] Auto-triggered enrichment records `triggered_by = "auto_orchestration"` and `provider_name`/`model_name` (Decisions 1, 11)
 - [ ] Composer calls provider framework instead of `llm.invoke()`
-- [ ] `CARER_COMPOSITION_MODEL` env var changes which model composes output
+- [ ] `CAREER_COMPOSITION_MODEL` env var changes which model composes output
 - [ ] Quality gate receives non-None `enriched_atoms` parameter
 - [ ] `enrichment_version` is recorded in `run_selections` for every selected atom
 

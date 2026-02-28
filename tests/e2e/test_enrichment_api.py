@@ -6,7 +6,7 @@ and GET /tasks/{task_id} against a real running FastAPI server subprocess.
 
 Follows the Phase 3 e2e pattern:
 1. Starts FastAPI server as a subprocess with an isolated temp SQLite DB.
-2. Sets CARER_TEST_MODE=1 so the registry routes all intelligence stages
+2. Sets CAREER_TEST_MODE=1 so the registry routes all intelligence stages
    through MockIntelligenceProvider (no real claude -p calls).
 3. Seeds each test with fixture data via direct SQLite writes.
 4. Sends HTTP requests using httpx.
@@ -258,7 +258,7 @@ def server_state(tmp_path_factory):
     """Spawn the FastAPI server as a subprocess with an isolated temp DB.
 
     - Applies all DB migrations to a fresh temp SQLite DB.
-    - Sets CARER_TEST_MODE=1 so the provider registry uses MockIntelligenceProvider
+    - Sets CAREER_TEST_MODE=1 so the provider registry uses MockIntelligenceProvider
       for all intelligence stages (no real claude -p calls).
     - Waits for the health check before yielding.
 
@@ -274,12 +274,12 @@ def server_state(tmp_path_factory):
 
     env = {
         **os.environ,
-        "CARER_DB_PATH": db_path,
-        "CARER_SERVER_PORT": str(TEST_PORT),
-        "CARER_LOG_PATH": log_path,
+        "CAREER_DB_PATH": db_path,
+        "CAREER_SERVER_PORT": str(TEST_PORT),
+        "CAREER_LOG_PATH": log_path,
         # Route all intelligence stages through MockIntelligenceProvider.
         # This prevents any real claude -p subprocess calls during tests.
-        "CARER_TEST_MODE": "1",
+        "CAREER_TEST_MODE": "1",
     }
 
     proc = subprocess.Popen(
@@ -511,7 +511,7 @@ def test_enrichment_status_counts(server_state):
 def test_batch_enrich_creates_task(server_state):
     """AC7: POST /atoms/enrich, assert 202 with task_id, poll until completed.
 
-    The mock provider (CARER_TEST_MODE=1) handles any LLM calls without
+    The mock provider (CAREER_TEST_MODE=1) handles any LLM calls without
     making real subprocess calls. The task completes with status 'completed'.
     """
     base_url, _ = server_state
@@ -540,7 +540,7 @@ def test_batch_enrich_creates_task(server_state):
 def test_batch_score_creates_task(server_state):
     """AC8: POST /atoms/score, assert 202 with task_id, poll until completed.
 
-    The mock provider (CARER_TEST_MODE=1) handles any LLM calls without
+    The mock provider (CAREER_TEST_MODE=1) handles any LLM calls without
     making real subprocess calls. The task completes with status 'completed'.
     """
     base_url, _ = server_state

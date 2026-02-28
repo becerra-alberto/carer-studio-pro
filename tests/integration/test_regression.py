@@ -67,8 +67,8 @@ def regression_result(tmp_path_factory):
     run_migrations(str(db_path), MIGRATIONS_DIR)
 
     # Isolate from real DB
-    old_env = os.environ.get("CARER_DB_PATH")
-    os.environ["CARER_DB_PATH"] = str(db_path)
+    old_env = os.environ.get("CAREER_DB_PATH")
+    os.environ["CAREER_DB_PATH"] = str(db_path)
 
     try:
         start = time.monotonic()
@@ -80,9 +80,9 @@ def regression_result(tmp_path_factory):
         elapsed = time.monotonic() - start
     finally:
         if old_env is None:
-            os.environ.pop("CARER_DB_PATH", None)
+            os.environ.pop("CAREER_DB_PATH", None)
         else:
-            os.environ["CARER_DB_PATH"] = old_env
+            os.environ["CAREER_DB_PATH"] = old_env
 
     return {**result, "_elapsed_seconds": elapsed}
 

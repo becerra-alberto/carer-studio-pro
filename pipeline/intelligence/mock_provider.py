@@ -1,11 +1,11 @@
 """MockIntelligenceProvider — test-only provider returning pre-canned JSON.
 
-Used when CARER_TEST_MODE=1 is set in the server subprocess environment.
+Used when CAREER_TEST_MODE=1 is set in the server subprocess environment.
 Returns a superset JSON response that satisfies all Phase 4.5 prompt schemas
 without making any real subprocess or API calls.
 
 IMPORTANT: Never import this module unconditionally in production code paths.
-The registry checks CARER_TEST_MODE before loading this module.
+The registry checks CAREER_TEST_MODE before loading this module.
 """
 
 from __future__ import annotations

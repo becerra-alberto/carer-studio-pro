@@ -1,7 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import * as path from "node:path";
 
-const TEST_PORT = parseInt(process.env.CARER_TEST_PORT ?? "18099", 10);
+const TEST_PORT = parseInt(process.env.CAREER_TEST_PORT ?? "18099", 10);
 const HEADED = process.env.HEADED === "1";
 
 export default defineConfig({

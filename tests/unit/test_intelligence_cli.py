@@ -288,13 +288,13 @@ class TestIntelligenceStatusEndpoint:
     @pytest.fixture(autouse=True)
     def _clean_env(self, monkeypatch):
         for key in list(os.environ):
-            if key.startswith("CARER_"):
+            if key.startswith("CAREER_"):
                 monkeypatch.delenv(key)
 
     @pytest.fixture()
     def client(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("CARER_DB_PATH", str(tmp_path / "test.db"))
-        monkeypatch.setenv("CARER_LOG_PATH", str(tmp_path / "server.log"))
+        monkeypatch.setenv("CAREER_DB_PATH", str(tmp_path / "test.db"))
+        monkeypatch.setenv("CAREER_LOG_PATH", str(tmp_path / "server.log"))
 
         import importlib
         import server.config
@@ -365,13 +365,13 @@ class TestIntelligenceProvidersEndpoint:
     @pytest.fixture(autouse=True)
     def _clean_env(self, monkeypatch):
         for key in list(os.environ):
-            if key.startswith("CARER_"):
+            if key.startswith("CAREER_"):
                 monkeypatch.delenv(key)
 
     @pytest.fixture()
     def client(self, tmp_path, monkeypatch):
-        monkeypatch.setenv("CARER_DB_PATH", str(tmp_path / "test.db"))
-        monkeypatch.setenv("CARER_LOG_PATH", str(tmp_path / "server.log"))
+        monkeypatch.setenv("CAREER_DB_PATH", str(tmp_path / "test.db"))
+        monkeypatch.setenv("CAREER_LOG_PATH", str(tmp_path / "server.log"))
 
         import importlib
         import server.config

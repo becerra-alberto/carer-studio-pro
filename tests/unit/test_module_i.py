@@ -387,7 +387,7 @@ class TestWarmEmbeddingIndex:
         """Modifying embeddings invalidates the warm index on next call."""
 
     def test_warm_index_disabled(self, module_i_seeded_db, mock_sentence_transformer):
-        """CARER_WARM_INDEX=0 disables singleton; fresh model every call."""
+        """CAREER_WARM_INDEX=0 disables singleton; fresh model every call."""
 
     def test_warm_index_staleness_check_query(self, module_i_seeded_db, mock_sentence_transformer):
         """Staleness check queries max(generated_at) from atom_embeddings."""

@@ -85,11 +85,11 @@ From extension TS:
 
 ### Config/env contracts
 Server/runtime:
-- `CARER_DB_PATH`, `CARER_SERVER_PORT`, `CARER_LOG_PATH`, `CARER_DEBUG`
-- `CARER_LOG_LEVEL`, `CARER_INBOX_PATH`, `CARER_DELIVERY_BASE_PATH`
-- `CARER_WARM_INDEX`, `CARER_CACHE_ENABLED`, lint threshold env vars
-- Intelligence stage envs: `CARER_*_PROVIDER`, `CARER_*_MODEL`
-- `CARER_TEST_MODE` (forces mock provider routing)
+- `CAREER_DB_PATH`, `CAREER_SERVER_PORT`, `CAREER_LOG_PATH`, `CAREER_DEBUG`
+- `CAREER_LOG_LEVEL`, `CAREER_INBOX_PATH`, `CAREER_DELIVERY_BASE_PATH`
+- `CAREER_WARM_INDEX`, `CAREER_CACHE_ENABLED`, lint threshold env vars
+- Intelligence stage envs: `CAREER_*_PROVIDER`, `CAREER_*_MODEL`
+- `CAREER_TEST_MODE` (forces mock provider routing)
 - `CLAUDE_CLI_PATH` for subprocess provider and llm wrapper
 
 Extension:
