@@ -1,0 +1,71 @@
+{
+  "phase": 7,
+  "name": "Naming, Trademark & Identity Review",
+  "status": "completed",
+  "findings": [
+    {
+      "id": "S7-1",
+      "severity": "MEDIUM",
+      "effort": "quick-fix",
+      "summary": "Extension manifest name ('Job App Asset Pipeline') does not match project name ('Carer Studio Pro')",
+      "file": "extension/manifest.json",
+      "line": 3,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-2",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "GitHub repo 'nakksshhh/carer-ai-agent-studio' exists — different domain, no conflict",
+      "file": null,
+      "line": null,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-3",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "No existing 'carer-studio-pro' package on PyPI or npm — name is available",
+      "file": "pyproject.toml",
+      "line": 8,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-4",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "Extension ID remains in one internal spec file only — acceptable",
+      "file": "specs/epic-6/story-6.1-cors-expansion.md",
+      "line": 60,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-5",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "No telemetry/analytics code in extension or server — clean",
+      "file": null,
+      "line": null,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-6",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "No trademark conflicts for 'Carer' or 'Carer Studio Pro' in job/career space",
+      "file": null,
+      "line": null,
+      "deferred_to": null
+    },
+    {
+      "id": "S7-7",
+      "severity": "LOW",
+      "effort": "auto-fix",
+      "summary": "Internal tool references (_infra, mcp-run, ralph) remain in CLAUDE.md — acceptable per policy",
+      "file": "CLAUDE.md",
+      "line": 48,
+      "deferred_to": null
+    }
+  ],
+  "counts": {"total": 7, "critical": 0, "high": 0, "medium": 1, "low": 6}
+}
