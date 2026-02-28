@@ -269,7 +269,7 @@ Responsible for managing the company's AWS infrastructure across 3 regions, incl
 **Input segment_text**:
 ```
 John Smith
-john.smith@email.com | (555) 123-4567 | San Francisco, CA
+john.smith@example.com | (555) 123-4567 | San Francisco, CA
 LinkedIn: linkedin.com/in/johnsmith
 ```
 

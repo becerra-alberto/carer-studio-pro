@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Job App Asset Pipeline",
+  "name": "Carer Studio Pro",
   "version": "0.1.0",
   "description": "Capture job descriptions from LinkedIn and send them to the local asset pipeline.",
   "permissions": ["tabs", "scripting", "sidePanel"],

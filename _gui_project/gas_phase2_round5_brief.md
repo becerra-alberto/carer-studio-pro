@@ -161,7 +161,7 @@ Each preview panel shows a styled card that looks like a printed document. Use w
 
 **Resume preview content:**
 ```
-ALBERTO BECERRA
+ALEX MORGAN
 Senior Software Engineer
 Distributed Systems · Backend · Platform
 

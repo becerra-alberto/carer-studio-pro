@@ -17,7 +17,7 @@ Live MCP browser automation. All state assertions via `evaluate_script` + `data-
 | 3 | Coverage indicator shows must-have ✓/✗ and updates when atoms unchecked | ✅ PASS | Python ✓ Distributed Systems ✓ AWS ✗ confirmed in a11y tree |
 | 4 | [Confirm Selection] collapses Gate B to summary ("12 atoms · 3/3 must-haves"), advances stepper, activates Gate C | ✅ PASS | `gateBState = "confirmed"`, `gateCState` auto-transitions to `"generating"` then `"populated"` |
 | 5 | Gate C shows LINT: PASS badge with 4 passing metric bars (KW 78%, Quant 62%, Grade 11.2, Length 1 page) | ✅ PASS | All 4 metrics present with correct values and thresholds |
-| 6 | Document preview panels show resume + cover letter content with bottom fade | ✅ PASS | ALBERTO BECERRA resume + Dear Hiring Team cover letter confirmed in a11y tree |
+| 6 | Document preview panels show resume + cover letter content with bottom fade | ✅ PASS | ALEX MORGAN resume + Dear Hiring Team cover letter confirmed in a11y tree |
 | 7 | [Render PDFs] triggers animation then updates status badge from "captured" to "drafted" | ✅ PASS | `__appState.statusBadge = "drafted"`, `gateCState = "rendered"` |
 | 8 | [Edit] on Gate B summary re-expands atom table | ✅ PASS | `data-state` on `[data-testid="gate-b"]` flips back to `"populated"` |
 | 9 | Dashboard [Analyze Now] → loading → done → card fades out → toast appears | ✅ PASS | Stripe card removed, toast text confirmed, remaining count = 2 |

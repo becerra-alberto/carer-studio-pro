@@ -795,7 +795,7 @@ export default function Pipeline() {
                           <div className="bg-white rounded shadow-sm border border-gray-200 aspect-[8.5/11] p-6 relative overflow-hidden mb-3">
                             <div className="text-[10px] leading-relaxed text-gray-800 font-serif">
                               <div className="text-center mb-4">
-                                <div className="text-sm font-bold tracking-widest uppercase">Alberto Becerra</div>
+                                <div className="text-sm font-bold tracking-widest uppercase">Alex Morgan</div>
                                 <div className="text-gray-500">Senior Software Engineer</div>
                                 <div className="text-gray-400">Distributed Systems · Backend · Platform</div>
                               </div>
