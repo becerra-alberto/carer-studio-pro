@@ -51,3 +51,40 @@ logs/
 # Test results
 test-results/
 data/
+
+# OS Files
+Thumbs.db
+Desktop.ini
+._*
+
+# IDE / Editor
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Python (additional)
+*.pyo
+*.egg
+.eggs/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+venv/
+.venv/
+
+# TypeScript (additional)
+*.tsbuildinfo
+coverage/
+
+# Environment
+.env
+.env.local
+.env.*.local
+.env.development
+.env.production
+
+# OSS-prep working directory
